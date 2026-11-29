@@ -90,7 +90,7 @@ type Command struct {
 	Contexts                 []InteractionContextType     `json:"contexts,omitzero"` // Interaction context(s) where the command can be used, only for globally-scoped commands. By default, all interaction context types included for new commands.
 	GuildID                  GuildID                      `json:"guild_id,omitzero"`
 	ID                       CommandID                    `json:"-"`                                          // It's not needed on app side to work.
-	RequiredPermissions      PermissionFlags              `json:"default_member_permissions,string,omitzero"` // Bitwise permissions required to use this command (omitted when 0; use AdministratorPermissionFlag to restrict to administrators).
+	RequiredUserPermissions  PermissionFlags              `json:"default_member_permissions,string,omitzero"` // Bitwise permissions required to use this command (omitted when 0; use AdministratorPermissionFlag to restrict to administrators).
 	Version                  Snowflake                    `json:"version,omitzero"`                           // Autoincrementing version identifier updated during substantial record changes.
 	ApplicationID            AppID                        `json:"application_id,omitzero"`
 	NSFW                     bool                         `json:"nsfw,omitzero"` // https://docs.discord.com/developers/interactions/application-commands#age-restricted-commands

@@ -289,7 +289,7 @@ func TestCommandEntitlementAndResponseJSON(t *testing.T) {
 		Type:                     ChatInputCommandType,
 		IntegrationTypes:         []ApplicationIntegrationType{GuildInstall, UserInstall},
 		Contexts:                 []InteractionContextType{GuildContextType, BotDMContextType},
-		RequiredPermissions:      AdministratorPermissionFlag | ManageGuildPermissionFlag,
+		RequiredUserPermissions:  AdministratorPermissionFlag | ManageGuildPermissionFlag,
 		Options: []CommandOption{
 			{
 				Name:         "count",
@@ -313,7 +313,7 @@ func TestCommandEntitlementAndResponseJSON(t *testing.T) {
 		t.Fatalf("unmarshal Command failed: %v", err)
 	}
 
-	if cmdOut.Name != "deploy" || cmdOut.RequiredPermissions != cmd.RequiredPermissions || len(cmdOut.Contexts) != 2 {
+	if cmdOut.Name != "deploy" || cmdOut.RequiredUserPermissions != cmd.RequiredUserPermissions || len(cmdOut.Contexts) != 2 {
 		t.Fatalf("unexpected decoded command: %+v", cmdOut)
 	}
 
@@ -640,11 +640,11 @@ func BenchmarkChannelType_MarshalJSON(b *testing.B) {
 
 func BenchmarkCommand_JSON(b *testing.B) {
 	cmd := Command{
-		Name:                "ban",
-		Description:         "Ban a member",
-		Type:                ChatInputCommandType,
-		RequiredPermissions: BanMembersPermissionFlag,
-		Contexts:            []InteractionContextType{GuildContextType},
+		Name:                    "ban",
+		Description:             "Ban a member",
+		Type:                    ChatInputCommandType,
+		RequiredUserPermissions: BanMembersPermissionFlag,
+		Contexts:                []InteractionContextType{GuildContextType},
 		Options: []CommandOption{
 			{Name: "user", Description: "Target", Type: UserOptionType, Required: true},
 			{Name: "reason", Description: "Reason", Type: StringOptionType},
