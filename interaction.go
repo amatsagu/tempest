@@ -29,10 +29,3 @@ type ModalInteraction struct {
 	interactionContext
 	discord.ModalInteraction
 }
-
-// Unified interaction response payload serialized inline over HTTP or via REST callback.
-type Response struct {
-	Data  any                  `json:"data,omitempty"`
-	Files []File               `json:"-"`
-	Type  discord.ResponseType `json:"type"`
-}

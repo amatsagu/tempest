@@ -1,6 +1,5 @@
 // Package tempest provides a lightweight, HTTP-first Discord interactions client
-// and REST toolkit. External Gateway addons can plug into Client.HandleInteraction
-// while reusing the same command, component, modal, and REST pipelines.
+// and REST toolkit.
 package tempest
 
 import (
@@ -30,13 +29,16 @@ const (
 )
 
 var (
-	ErrClientClosed     = errors.New("tempest: client is closed")
-	ErrUnknownCommand   = errors.New("tempest: unknown command")
-	ErrUnknownComponent = errors.New("tempest: unknown component")
-	ErrUnknownModal     = errors.New("tempest: unknown modal")
-	ErrAckTimeout       = errors.New("tempest: initial HTTP interaction acknowledgment timed out")
-	ErrAlreadyResponded = errors.New("tempest: interaction has already been responded to")
-	ErrAlreadyDeferred  = errors.New("tempest: interaction has already been responded to or deferred")
+	ErrClientClosed           = errors.New("tempest: client is closed")
+	ErrUnknownCommand         = errors.New("tempest: unknown command")
+	ErrUnknownComponent       = errors.New("tempest: unknown component")
+	ErrUnknownModal           = errors.New("tempest: unknown modal")
+	ErrMissingUserPermissions = errors.New("tempest: missing user permissions")
+	ErrMissingBotPermissions  = errors.New("tempest: missing bot permissions")
+	ErrCommandTimeout         = errors.New("tempest: command execution timed out")
+	ErrAckTimeout             = errors.New("tempest: initial HTTP interaction acknowledgment timed out")
+	ErrAlreadyResponded       = errors.New("tempest: interaction has already been responded to")
+	ErrAlreadyDeferred        = errors.New("tempest: interaction has already been responded to or deferred")
 )
 
 // Re-exported REST types so callers importing only github.com/amatsagu/tempest
@@ -58,15 +60,21 @@ func NewRest(cfg RestClientConfig) *Rest {
 
 // Optional lifecycle hooks executed around command, component, and modal handlers.
 type ClientHooks struct {
-	PreCommand     func(ctx context.Context, cmd Command, itx *CommandInteraction) bool
-	PostCommand    func(ctx context.Context, cmd Command, itx *CommandInteraction)
-	CommandError   func(ctx context.Context, cmd Command, itx *CommandInteraction, err error)
-	PreComponent   func(ctx context.Context, itx *ComponentInteraction) bool
-	PostComponent  func(ctx context.Context, itx *ComponentInteraction)
-	ComponentError func(ctx context.Context, itx *ComponentInteraction, err error)
-	PreModal       func(ctx context.Context, itx *ModalInteraction) bool
-	PostModal      func(ctx context.Context, itx *ModalInteraction)
-	ModalError     func(ctx context.Context, itx *ModalInteraction, err error)
+	PreCommand   func(ctx context.Context, cmd Command, itx *CommandInteraction) bool
+	PostCommand  func(ctx context.Context, cmd Command, itx *CommandInteraction)
+	CommandError func(ctx context.Context, cmd Command, itx *CommandInteraction, err error)
+	// Invoked before PreCommand when the invoking member lacks cmd.RequiredUserPermissions.
+	// Falls back to CommandError with ErrMissingUserPermissions when nil.
+	MissingUserPermissions func(ctx context.Context, cmd Command, itx *CommandInteraction, missing discord.PermissionFlags)
+	// Invoked before PreCommand when the bot lacks cmd.RequiredBotPermissions in the channel.
+	// Falls back to CommandError with ErrMissingBotPermissions when nil.
+	MissingBotPermissions func(ctx context.Context, cmd Command, itx *CommandInteraction, missing discord.PermissionFlags)
+	PreComponent          func(ctx context.Context, itx *ComponentInteraction) bool
+	PostComponent         func(ctx context.Context, itx *ComponentInteraction)
+	ComponentError        func(ctx context.Context, itx *ComponentInteraction, err error)
+	PreModal              func(ctx context.Context, itx *ModalInteraction) bool
+	PostModal             func(ctx context.Context, itx *ModalInteraction)
+	ModalError            func(ctx context.Context, itx *ModalInteraction, err error)
 }
 
 // Configuration for constructing a [Client]. Token and PublicKey are required.
@@ -80,34 +88,35 @@ type ClientConfig struct {
 	Hooks                      ClientHooks                      // Optional Pre/Post/Error hooks.
 	RestConfig                 rest.RestClientConfig            // Used only when Rest is nil.
 	AckTimeout                 time.Duration                    // Max wait for initial HTTP interaction reply (defaults to 2.5s).
+	DefaultCommandTimeout      time.Duration                    // Default timeout for command handlers when Command.Timeout <= 0 (<= 0 disables).
 	MaxConcurrentHandlers      int                              // Concurrency cap (0 uses max(GOMAXPROCS*64, 512); < 0 disables limit).
 	Trace                      bool                             // Enables verbose diagnostic tracing.
 }
 
-// Core HTTP-first Discord interactions client. Implements [http.Handler] and exposes
-// [Client.HandleInteraction] for external Gateway addons.
+// Core HTTP Discord interactions client. Implements [http.Handler].
 type Client struct {
-	hooks           ClientHooks
-	baseCtx         context.Context
-	cancel          context.CancelFunc
-	Rest            *rest.RestClient
-	traceLogger     *log.Logger
-	sem             chan struct{}
-	commands        map[string]Command
-	components      *patternRouter[ComponentHandler]
-	modals          *patternRouter[ModalHandler]
-	sessionPool     *sync.Pool
-	timerPool       *sync.Pool
-	readerPool      *sync.Pool
-	bufferPool      *sync.Pool
-	PublicKey       ed25519.PublicKey
-	defaultContexts []discord.InteractionContextType
-	wg              sync.WaitGroup
-	cmdMu           sync.RWMutex
-	ackTimeout      time.Duration
-	ApplicationID   discord.AppID
-	closed          atomic.Bool
-	trace           bool
+	hooks                 ClientHooks
+	baseCtx               context.Context
+	cancel                context.CancelFunc
+	Rest                  *rest.RestClient
+	traceLogger           *log.Logger
+	sem                   chan struct{}
+	commands              map[string]commandEntry
+	components            *patternRouter[ComponentHandler]
+	modals                *patternRouter[ModalHandler]
+	sessionPool           *sync.Pool
+	timerPool             *sync.Pool
+	readerPool            *sync.Pool
+	bufferPool            *sync.Pool
+	PublicKey             ed25519.PublicKey
+	defaultContexts       []discord.InteractionContextType
+	wg                    sync.WaitGroup
+	cmdMu                 sync.RWMutex
+	ackTimeout            time.Duration
+	defaultCommandTimeout time.Duration
+	ApplicationID         discord.AppID
+	closed                atomic.Bool
+	trace                 bool
 }
 
 // Validates credentials, initializes internal registries and pools, and returns a configured [Client].
@@ -182,20 +191,21 @@ func NewClient(cfg ClientConfig) *Client {
 	}
 
 	return &Client{
-		baseCtx:         baseCtx,
-		cancel:          cancel,
-		Rest:            restClient,
-		PublicKey:       ed25519.PublicKey(publicKey),
-		ApplicationID:   discord.AppID{Snowflake: discord.Snowflake(botUserID)},
-		defaultContexts: contexts,
-		hooks:           cfg.Hooks,
-		traceLogger:     traceLogger,
-		trace:           trace,
-		ackTimeout:      ackTimeout,
-		sem:             sem,
-		commands:        make(map[string]Command),
-		components:      newPatternRouter[ComponentHandler](),
-		modals:          newPatternRouter[ModalHandler](),
+		baseCtx:               baseCtx,
+		cancel:                cancel,
+		Rest:                  restClient,
+		PublicKey:             ed25519.PublicKey(publicKey),
+		ApplicationID:         discord.AppID{Snowflake: discord.Snowflake(botUserID)},
+		defaultContexts:       contexts,
+		hooks:                 cfg.Hooks,
+		traceLogger:           traceLogger,
+		trace:                 trace,
+		ackTimeout:            ackTimeout,
+		defaultCommandTimeout: cfg.DefaultCommandTimeout,
+		sem:                   sem,
+		commands:              make(map[string]commandEntry),
+		components:            newPatternRouter[ComponentHandler](),
+		modals:                newPatternRouter[ModalHandler](),
 		sessionPool: &sync.Pool{
 			New: func() any {
 				return &httpSession{

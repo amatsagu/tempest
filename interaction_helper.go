@@ -9,6 +9,8 @@ import (
 	"github.com/amatsagu/tempest/discord"
 )
 
+var errNoHTTPSession = errors.New("tempest: interaction has no active HTTP session")
+
 // Reports whether an initial response has already been sent for this interaction.
 func (ic *interactionContext) Responded() bool {
 	return ic.responded
@@ -53,45 +55,119 @@ func (itx *ModalInteraction) Param(name string) (string, bool) {
 	return itx.param(name)
 }
 
-func (ic *interactionContext) respond(ctx context.Context, itx *discord.Interaction, res *Response) error {
-	if ic.Client == nil {
-		return errors.New("no client attached to interaction")
+func (ic *interactionContext) respondCheck(ctx context.Context) error {
+	if ic.Client == nil || ic.session == nil {
+		return errNoHTTPSession
 	}
 
-	if ctx == nil {
-		ctx = ic.Client.baseCtx
+	if ctx != nil {
+		return ctx.Err()
 	}
 
-	if err := ctx.Err(); err != nil {
+	return nil
+}
+
+func (ic *interactionContext) respondStatic(ctx context.Context, payload []byte) error {
+	if err := ic.respondCheck(ctx); err != nil {
 		return err
 	}
 
-	// Fast HTTP inline response path: writes directly back on the webhook HTTP request.
-	if ic.session != nil && len(res.Files) == 0 {
-		buf := ic.Client.acquireBuffer()
-		if err := json.MarshalWrite(buf, res); err != nil {
-			ic.Client.releaseBuffer(buf)
-			return err
-		}
+	if ic.session.tryRespond(payload, nil) {
+		return nil
+	}
 
-		if ic.session.tryRespond(buf.Bytes(), buf) {
-			return nil
-		}
+	if ic.session.state.Load() == sessionTimedOut {
+		return ErrAckTimeout
+	}
+	return ErrAlreadyResponded
+}
 
+func (ic *interactionContext) respondJSON(ctx context.Context, v any) error {
+	if err := ic.respondCheck(ctx); err != nil {
+		return err
+	}
+
+	buf := ic.Client.acquireBuffer()
+	if err := json.MarshalWrite(buf, v); err != nil {
 		ic.Client.releaseBuffer(buf)
-		if ic.session.state.Load() == sessionTimedOut {
-			return ErrAckTimeout
-		}
+		return err
+	}
+
+	if ic.session.tryRespond(buf.Bytes(), buf) {
+		return nil
+	}
+
+	ic.Client.releaseBuffer(buf)
+	if ic.session.state.Load() == sessionTimedOut {
+		return ErrAckTimeout
+	}
+	return ErrAlreadyResponded
+}
+
+func (ic *interactionContext) respondMessage(ctx context.Context, typ discord.ResponseType, data *discord.ResponseMessageData) error {
+	res := discord.ResponseMessage{Type: typ, Data: data}
+	return ic.respondJSON(ctx, &res)
+}
+
+func (ic *interactionContext) respondModal(ctx context.Context, data *discord.ResponseModalData) error {
+	res := discord.ResponseModal{Type: discord.ModalResponseType, Data: data}
+	return ic.respondJSON(ctx, &res)
+}
+
+func (ic *interactionContext) acknowledge(ctx context.Context) error {
+	if ic.deferred || ic.responded {
+		return ErrAlreadyDeferred
+	}
+
+	err := ic.respondStatic(ctx, bodyAcknowledgeResponse)
+	if err == nil {
+		ic.deferred = true
+	}
+	return err
+}
+
+func (ic *interactionContext) deferReply(ctx context.Context, ephemeral bool) error {
+	if ic.deferred || ic.responded {
+		return ErrAlreadyDeferred
+	}
+
+	payload := bodyDeferredPublicResponse
+	if ephemeral {
+		payload = bodyDeferredEphemeralResponse
+	}
+
+	err := ic.respondStatic(ctx, payload)
+	if err == nil {
+		ic.deferred = true
+	}
+	return err
+}
+
+func (ic *interactionContext) acknowledgeMessage(ctx context.Context, typ discord.ResponseType, reply discord.ResponseMessageData, ephemeral bool) error {
+	if ephemeral {
+		reply.Flags |= discord.EphemeralMessageFlag
+	}
+	if ic.responded {
 		return ErrAlreadyResponded
 	}
 
-	// Gateway (no HTTP session) sends the initial response via Discord's interaction callback endpoint.
-	endpoint := "/interactions/" + itx.ID.String() + "/" + itx.Token + "/callback"
-	if len(res.Files) > 0 {
-		return ic.Client.Rest.RequestWithFiles(ctx, http.MethodPost, endpoint, res, res.Files, nil)
+	err := ic.respondMessage(ctx, typ, &reply)
+	if err == nil {
+		ic.responded = true
+	}
+	return err
+}
+
+func (ic *interactionContext) acknowledgeModal(ctx context.Context, modal discord.ResponseModalData) error {
+	if ic.deferred || ic.responded {
+		return ErrAlreadyDeferred
 	}
 
-	return ic.Client.Rest.Request(ctx, http.MethodPost, endpoint, res, nil)
+	err := ic.respondModal(ctx, &modal)
+	if err == nil {
+		ic.responded = true
+	}
+	return err
 }
 
 func (ic *interactionContext) webhookBase(itx *discord.Interaction) string {
@@ -141,24 +217,7 @@ func (ic *interactionContext) deleteFollowUp(ctx context.Context, itx *discord.I
 // --- CommandInteraction response helpers ---
 
 func (itx *CommandInteraction) Defer(ctx context.Context, ephemeral bool) error {
-	if itx.deferred || itx.responded {
-		return ErrAlreadyDeferred
-	}
-
-	var flags discord.MessageFlags
-	if ephemeral {
-		flags = discord.EphemeralMessageFlag
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.DeferredChannelMessageWithSourceResponseType,
-		Data: &discord.ResponseMessageData{Flags: flags},
-	})
-	if err == nil {
-		itx.deferred = true
-	}
-
-	return err
+	return itx.deferReply(ctx, ephemeral)
 }
 
 func (itx *CommandInteraction) SendReply(ctx context.Context, reply discord.ResponseMessageData, ephemeral bool, files []File) error {
@@ -177,32 +236,28 @@ func (itx *CommandInteraction) SendReply(ctx context.Context, reply discord.Resp
 		return err
 	}
 
-	if len(files) > 0 && itx.session != nil {
-		if err := itx.respond(ctx, &itx.Interaction, &Response{
-			Type: discord.DeferredChannelMessageWithSourceResponseType,
-			Data: &discord.ResponseMessageData{Flags: reply.Flags},
-		}); err != nil {
+	if len(files) > 0 {
+		var err error
+		if reply.Flags == 0 || reply.Flags == discord.EphemeralMessageFlag {
+			err = itx.deferReply(ctx, reply.Flags != 0)
+		} else {
+			err = itx.respondMessage(ctx, discord.DeferredChannelMessageWithSourceResponseType, &discord.ResponseMessageData{Flags: reply.Flags})
+			if err == nil {
+				itx.deferred = true
+			}
+		}
+		if err != nil {
 			return err
 		}
 
-		itx.deferred = true
-		err := itx.editOriginal(ctx, &itx.Interaction, reply, files)
+		err = itx.editOriginal(ctx, &itx.Interaction, reply, files)
 		if err == nil {
 			itx.responded = true
 		}
 		return err
 	}
 
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type:  discord.ChannelMessageWithSourceResponseType,
-		Data:  &reply,
-		Files: files,
-	})
-	if err == nil {
-		itx.responded = true
-	}
-
-	return err
+	return itx.acknowledgeMessage(ctx, discord.ChannelMessageWithSourceResponseType, reply, false)
 }
 
 func (itx *CommandInteraction) SendLinearReply(ctx context.Context, content string, ephemeral bool) error {
@@ -210,19 +265,7 @@ func (itx *CommandInteraction) SendLinearReply(ctx context.Context, content stri
 }
 
 func (itx *CommandInteraction) SendModal(ctx context.Context, modal discord.ResponseModalData) error {
-	if itx.deferred || itx.responded {
-		return ErrAlreadyDeferred
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.ModalResponseType,
-		Data: &modal,
-	})
-	if err == nil {
-		itx.responded = true
-	}
-
-	return err
+	return itx.acknowledgeModal(ctx, modal)
 }
 
 func (itx *CommandInteraction) EditReply(ctx context.Context, content discord.ResponseMessageData, ephemeral bool, files []File) error {
@@ -272,58 +315,15 @@ func (itx *CommandInteraction) DeleteFollowUp(ctx context.Context, messageID dis
 // --- ComponentInteraction response helpers ---
 
 func (itx *ComponentInteraction) Acknowledge(ctx context.Context) error {
-	if itx.deferred || itx.responded {
-		return ErrAlreadyDeferred
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.DeferredUpdateMessageResponseType,
-	})
-	if err == nil {
-		itx.deferred = true
-	}
-
-	return err
+	return itx.acknowledge(ctx)
 }
 
 func (itx *ComponentInteraction) Defer(ctx context.Context, ephemeral bool) error {
-	if itx.deferred || itx.responded {
-		return ErrAlreadyDeferred
-	}
-
-	var flags discord.MessageFlags
-	if ephemeral {
-		flags = discord.EphemeralMessageFlag
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.DeferredChannelMessageWithSourceResponseType,
-		Data: &discord.ResponseMessageData{Flags: flags},
-	})
-	if err == nil {
-		itx.deferred = true
-	}
-
-	return err
+	return itx.deferReply(ctx, ephemeral)
 }
 
 func (itx *ComponentInteraction) AcknowledgeWithMessage(ctx context.Context, reply discord.ResponseMessageData, ephemeral bool) error {
-	if ephemeral {
-		reply.Flags |= discord.EphemeralMessageFlag
-	}
-	if itx.responded {
-		return ErrAlreadyResponded
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.ChannelMessageWithSourceResponseType,
-		Data: &reply,
-	})
-	if err == nil {
-		itx.responded = true
-	}
-
-	return err
+	return itx.acknowledgeMessage(ctx, discord.ChannelMessageWithSourceResponseType, reply, ephemeral)
 }
 
 func (itx *ComponentInteraction) AcknowledgeWithLinearMessage(ctx context.Context, content string, ephemeral bool) error {
@@ -331,35 +331,11 @@ func (itx *ComponentInteraction) AcknowledgeWithLinearMessage(ctx context.Contex
 }
 
 func (itx *ComponentInteraction) AcknowledgeWithModal(ctx context.Context, modal discord.ResponseModalData) error {
-	if itx.deferred || itx.responded {
-		return ErrAlreadyDeferred
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.ModalResponseType,
-		Data: &modal,
-	})
-	if err == nil {
-		itx.responded = true
-	}
-
-	return err
+	return itx.acknowledgeModal(ctx, modal)
 }
 
 func (itx *ComponentInteraction) AcknowledgeWithUpdate(ctx context.Context, reply discord.ResponseMessageData) error {
-	if itx.responded {
-		return ErrAlreadyResponded
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.UpdateMessageResponseType,
-		Data: &reply,
-	})
-	if err == nil {
-		itx.responded = true
-	}
-
-	return err
+	return itx.acknowledgeMessage(ctx, discord.UpdateMessageResponseType, reply, false)
 }
 
 func (itx *ComponentInteraction) AcknowledgeWithLinearUpdate(ctx context.Context, content string) error {
@@ -401,58 +377,15 @@ func (itx *ComponentInteraction) DeleteFollowUp(ctx context.Context, messageID d
 // --- ModalInteraction response helpers ---
 
 func (itx *ModalInteraction) Acknowledge(ctx context.Context) error {
-	if itx.deferred || itx.responded {
-		return ErrAlreadyDeferred
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.DeferredUpdateMessageResponseType,
-	})
-	if err == nil {
-		itx.deferred = true
-	}
-
-	return err
+	return itx.acknowledge(ctx)
 }
 
 func (itx *ModalInteraction) Defer(ctx context.Context, ephemeral bool) error {
-	if itx.deferred || itx.responded {
-		return ErrAlreadyDeferred
-	}
-
-	var flags discord.MessageFlags
-	if ephemeral {
-		flags = discord.EphemeralMessageFlag
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.DeferredChannelMessageWithSourceResponseType,
-		Data: &discord.ResponseMessageData{Flags: flags},
-	})
-	if err == nil {
-		itx.deferred = true
-	}
-
-	return err
+	return itx.deferReply(ctx, ephemeral)
 }
 
 func (itx *ModalInteraction) AcknowledgeWithMessage(ctx context.Context, response discord.ResponseMessageData, ephemeral bool) error {
-	if ephemeral {
-		response.Flags |= discord.EphemeralMessageFlag
-	}
-	if itx.responded {
-		return ErrAlreadyResponded
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.ChannelMessageWithSourceResponseType,
-		Data: &response,
-	})
-	if err == nil {
-		itx.responded = true
-	}
-
-	return err
+	return itx.acknowledgeMessage(ctx, discord.ChannelMessageWithSourceResponseType, response, ephemeral)
 }
 
 func (itx *ModalInteraction) AcknowledgeWithLinearMessage(ctx context.Context, content string, ephemeral bool) error {
@@ -460,19 +393,7 @@ func (itx *ModalInteraction) AcknowledgeWithLinearMessage(ctx context.Context, c
 }
 
 func (itx *ModalInteraction) AcknowledgeWithUpdate(ctx context.Context, response discord.ResponseMessageData) error {
-	if itx.responded {
-		return ErrAlreadyResponded
-	}
-
-	err := itx.respond(ctx, &itx.Interaction, &Response{
-		Type: discord.UpdateMessageResponseType,
-		Data: &response,
-	})
-	if err == nil {
-		itx.responded = true
-	}
-
-	return err
+	return itx.acknowledgeMessage(ctx, discord.UpdateMessageResponseType, response, false)
 }
 
 func (itx *ModalInteraction) AcknowledgeWithLinearUpdate(ctx context.Context, content string) error {

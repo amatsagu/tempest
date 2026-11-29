@@ -400,31 +400,6 @@ func BenchmarkPipeline_BigCommand_HTTP(b *testing.B) {
 	}
 }
 
-func BenchmarkPipeline_BigCommand_Gateway(b *testing.B) {
-	var hookHits atomic.Uint64
-	client, _ := newBenchClient(b, ClientHooks{
-		PreCommand: func(_ context.Context, _ Command, _ *CommandInteraction) bool {
-			hookHits.Add(1)
-			return true
-		},
-		PostCommand: func(_ context.Context, _ Command, _ *CommandInteraction) {
-			hookHits.Add(1)
-		},
-	})
-
-	ctx := context.Background()
-
-	b.ReportAllocs()
-	for b.Loop() {
-		if err := client.HandleInteraction(ctx, bigCommandJSON); err != nil {
-			b.Fatal(err)
-		}
-	}
-	if hookHits.Load() == 0 {
-		b.Fatal("expected command hooks to execute")
-	}
-}
-
 func BenchmarkPipeline_BigComponent_HTTP(b *testing.B) {
 	var hookHits atomic.Uint64
 	client, priv := newBenchClient(b, ClientHooks{
@@ -467,31 +442,6 @@ func BenchmarkPipeline_BigModal_HTTP(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		client.ServeHTTP(w, newReq())
-	}
-	if hookHits.Load() == 0 {
-		b.Fatal("expected modal hooks to execute")
-	}
-}
-
-func BenchmarkPipeline_BigModal_Gateway(b *testing.B) {
-	var hookHits atomic.Uint64
-	client, _ := newBenchClient(b, ClientHooks{
-		PreModal: func(_ context.Context, _ *ModalInteraction) bool {
-			hookHits.Add(1)
-			return true
-		},
-		PostModal: func(_ context.Context, _ *ModalInteraction) {
-			hookHits.Add(1)
-		},
-	})
-
-	ctx := context.Background()
-
-	b.ReportAllocs()
-	for b.Loop() {
-		if err := client.HandleInteraction(ctx, bigModalJSON); err != nil {
-			b.Fatal(err)
-		}
 	}
 	if hookHits.Load() == 0 {
 		b.Fatal("expected modal hooks to execute")

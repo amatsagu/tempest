@@ -406,7 +406,7 @@ func TestInteractionDispatchEdgeCasesAndHelpers(t *testing.T) {
 		t.Fatalf("group command HTTP status = %d", rec.Code)
 	}
 
-	// Unknown command HTTP & Gateway, plus skipped/unsupported payloads.
+	// Unknown command HTTP & direct dispatch edge cases.
 	recUnknown := httptest.NewRecorder()
 	client.ServeHTTP(recUnknown, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"nope","type":1}}`))
 	if !bytes.Equal(recUnknown.Body.Bytes(), bodyUnknownCommandResponse) {
@@ -421,38 +421,60 @@ func TestInteractionDispatchEdgeCasesAndHelpers(t *testing.T) {
 		}
 	}
 
-	if err := client.HandleInteraction(t.Context(), []byte(`{"type":1}`)); err != nil {
-		t.Fatalf("HandleInteraction(Ping) = %v", err)
-	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"type":99}`)); err == nil {
-		t.Fatal("expected unsupported type error on HandleInteraction")
-	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":2,"token":"gw-tok","app_permissions":"0","data":{"id":"2","name":"nope","type":1}}`)); !errors.Is(err, ErrUnknownCommand) {
+	if err := client.dispatchCommand(t.Context(), &CommandInteraction{
+		Client: client,
+		ID:     1, ApplicationID: discord.AppID{Snowflake: 1}, Token: "t",
+		Data: discord.CommandInteractionData{Name: "nope"},
+	}); !errors.Is(err, ErrUnknownCommand) {
 		t.Fatalf("expected ErrUnknownCommand, got %v", err)
 	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":3,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"missing","component_type":2}}`)); !errors.Is(err, ErrUnknownComponent) {
+	if err := client.dispatchComponent(t.Context(), &ComponentInteraction{
+		Client: client,
+		Data:   discord.ComponentInteractionData{CustomID: "missing"},
+	}); !errors.Is(err, ErrUnknownComponent) {
 		t.Fatalf("expected ErrUnknownComponent, got %v", err)
 	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":5,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"missing","components":[]}}`)); !errors.Is(err, ErrUnknownModal) {
+	if err := client.dispatchModal(t.Context(), &ModalInteraction{
+		Client: client,
+		Data:   discord.ModalInteractionData{CustomID: "missing"},
+	}); !errors.Is(err, ErrUnknownModal) {
 		t.Fatalf("expected ErrUnknownModal, got %v", err)
 	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":2,"token":"gw-tok","app_permissions":"0","data":{"id":"2","name":"skip","type":1}}`)); err != nil || !skipped.Load() {
-		t.Fatalf("skip command failed: err=%v skipped=%t", err, skipped.Load())
+
+	recSkipCmd := httptest.NewRecorder()
+	client.ServeHTTP(recSkipCmd, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"gw-tok","app_permissions":"0","data":{"id":"2","name":"skip","type":1}}`))
+	if recSkipCmd.Code != http.StatusNoContent || !skipped.Load() {
+		t.Fatalf("skip command failed: status=%d skipped=%t", recSkipCmd.Code, skipped.Load())
 	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":3,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"cmp-skip","component_type":2}}`)); err != nil {
-		t.Fatalf("cmp-skip: %v", err)
+
+	recSkipCmp := httptest.NewRecorder()
+	client.ServeHTTP(recSkipCmp, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":3,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"cmp-skip","component_type":2}}`))
+	if recSkipCmp.Code != http.StatusNoContent {
+		t.Fatalf("cmp-skip status = %d", recSkipCmp.Code)
 	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":5,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"mdl-skip","components":[]}}`)); err != nil {
-		t.Fatalf("mdl-skip: %v", err)
+
+	recSkipMdl := httptest.NewRecorder()
+	client.ServeHTTP(recSkipMdl, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":5,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"mdl-skip","components":[]}}`))
+	if recSkipMdl.Code != http.StatusNoContent {
+		t.Fatalf("mdl-skip status = %d", recSkipMdl.Code)
 	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":3,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"cmp-ops","component_type":2}}`)); err != nil {
-		t.Fatalf("cmp-ops: %v", err)
+
+	recCmpOps := httptest.NewRecorder()
+	client.ServeHTTP(recCmpOps, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":3,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"cmp-ops","component_type":2}}`))
+	if recCmpOps.Code != http.StatusOK {
+		t.Fatalf("cmp-ops status = %d", recCmpOps.Code)
 	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":5,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"mdl-ops","components":[]}}`)); err != nil {
-		t.Fatalf("mdl-ops: %v", err)
+
+	recMdlOps := httptest.NewRecorder()
+	client.ServeHTTP(recMdlOps, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":5,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"mdl-ops","components":[]}}`))
+	if recMdlOps.Code != http.StatusOK {
+		t.Fatalf("mdl-ops status = %d", recMdlOps.Code)
 	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":4,"token":"gw-tok","app_permissions":"0","data":{"id":"2","name":"admin","type":1,"options":[{"name":"mod","type":2,"options":[{"name":"ban","type":1}]}]}}`)); err == nil {
-		t.Fatal("expected autocomplete error")
+
+	recACFail := httptest.NewRecorder()
+	client.ServeHTTP(recACFail, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":4,"token":"gw-tok","app_permissions":"0","data":{"id":"2","name":"admin","type":1,"options":[{"name":"mod","type":2,"options":[{"name":"ban","type":1}]}]}}`))
+	if recACFail.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on autocomplete failure, got %d", recACFail.Code)
 	}
 
 	// Verify ServeHTTP AckTimeout and clean ErrAckTimeout when handler responds too late.
@@ -560,11 +582,14 @@ func TestConcurrencyBackpressureAndRemainingResponses(t *testing.T) {
 		t.Fatalf("busy status = %d, want 503", recBusy.Code)
 	}
 
-	// Peer cancellation prior to initial ack cancels pre-ack HTTP waiter cleanly.
+	// Peer cancellation prior to initial ack returns 503 cleanly.
 	peerCtx, peerCancel := context.WithCancel(t.Context())
 	peerCancel()
-	if err := client.HandleInteraction(peerCtx, []byte(`{"id":"3","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"hold","type":1}}`)); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled HandleInteraction = %v, want context.Canceled", err)
+	reqCanceled := signedInteractionRequest(t, priv, `{"id":"3","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"hold","type":1}}`).WithContext(peerCtx)
+	recCanceled := httptest.NewRecorder()
+	client.ServeHTTP(recCanceled, reqCanceled)
+	if recCanceled.Code != http.StatusServiceUnavailable {
+		t.Fatalf("canceled HTTP request status = %d, want 503", recCanceled.Code)
 	}
 
 	close(hold)

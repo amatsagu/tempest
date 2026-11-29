@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -32,24 +33,16 @@ type failingCloseBody struct {
 
 func (failingCloseBody) Close() error { return errors.New("close failed") }
 
-func TestClientGatewayHandleInteractionAndHooks(t *testing.T) {
+func TestClientHTTPErrorHooksAndPanicRecovery(t *testing.T) {
 	t.Parallel()
 
 	var (
 		cmdErrSeen   atomic.Pointer[error]
 		cmpErrSeen   atomic.Pointer[error]
 		modalErrSeen atomic.Pointer[error]
-		callbackHits atomic.Int32
 	)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		callbackHits.Add(1)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer srv.Close()
-
-	client, _ := newTestClientPair(t, ClientHooks{
+	client, priv := newTestClientPair(t, ClientHooks{
 		CommandError: func(ctx context.Context, cmd Command, itx *CommandInteraction, err error) {
 			cmdErrSeen.Store(&err)
 		},
@@ -60,13 +53,9 @@ func TestClientGatewayHandleInteractionAndHooks(t *testing.T) {
 			modalErrSeen.Store(&err)
 		},
 	})
-	client.Rest = rest.NewRestClient(rest.RestClientConfig{
-		Token:   testBotToken("123456789012345678"),
-		BaseURL: srv.URL,
-	})
 
 	if err := client.RegisterCommand(Command{
-		Name: "gw", Description: "GW cmd",
+		Name: "errcmd", Description: "Err cmd",
 		SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
 			if err := itx.SendLinearReply(ctx, "ok", true); err != nil {
 				return err
@@ -92,33 +81,34 @@ func TestClientGatewayHandleInteractionAndHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Gateway interaction replies go through Client.Rest (/interactions/{id}/{token}/callback).
-	cmdPayload := `{"id":"100","application_id":"123456789012345678","type":2,"token":"gw-tok","app_permissions":"0","data":{"id":"2","name":"gw","type":1}}`
-	if err := client.HandleInteraction(t.Context(), []byte(cmdPayload)); err == nil || !strings.Contains(err.Error(), "cmd boom") {
-		t.Fatalf("HandleInteraction(cmd) = %v, want cmd boom", err)
+	recCmd := httptest.NewRecorder()
+	cmdPayload := `{"id":"100","application_id":"123456789012345678","type":2,"token":"http-tok","app_permissions":"0","data":{"id":"2","name":"errcmd","type":1}}`
+	client.ServeHTTP(recCmd, signedInteractionRequest(t, priv, cmdPayload))
+	if recCmd.Code != http.StatusOK || !strings.Contains(recCmd.Body.String(), "ok") {
+		t.Fatalf("errcmd status = (%d, %s), want 200 ok", recCmd.Code, recCmd.Body.String())
 	}
-	if cmdErrSeen.Load() == nil {
-		t.Fatal("expected CommandError hook to fire")
-	}
-
-	cmpPayload := `{"id":"101","application_id":"123456789012345678","type":3,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"cmp:fail","component_type":2}}`
-	if err := client.HandleInteraction(t.Context(), []byte(cmpPayload)); err == nil || !strings.Contains(err.Error(), "cmp boom") {
-		t.Fatalf("HandleInteraction(cmp) = %v, want cmp boom", err)
-	}
-	if cmpErrSeen.Load() == nil {
-		t.Fatal("expected ComponentError hook to fire")
+	if errPtr := cmdErrSeen.Load(); errPtr == nil || !strings.Contains((*errPtr).Error(), "cmd boom") {
+		t.Fatalf("expected CommandError hook with cmd boom, got %v", errPtr)
 	}
 
-	mdlPayload := `{"id":"102","application_id":"123456789012345678","type":5,"token":"gw-tok","app_permissions":"0","data":{"custom_id":"mdl:99","components":[]}}`
-	if err := client.HandleInteraction(t.Context(), []byte(mdlPayload)); err == nil || !strings.Contains(err.Error(), "handler panic") {
-		t.Fatalf("HandleInteraction(mdl) = %v, want recovered panic", err)
+	recCmp := httptest.NewRecorder()
+	cmpPayload := `{"id":"101","application_id":"123456789012345678","type":3,"token":"http-tok","app_permissions":"0","data":{"custom_id":"cmp:fail","component_type":2}}`
+	client.ServeHTTP(recCmp, signedInteractionRequest(t, priv, cmpPayload))
+	if recCmp.Code != http.StatusNoContent {
+		t.Fatalf("cmp status = %d, want 204", recCmp.Code)
 	}
-	if modalErrSeen.Load() == nil {
-		t.Fatal("expected ModalError hook to fire on recovered panic")
+	if errPtr := cmpErrSeen.Load(); errPtr == nil || !strings.Contains((*errPtr).Error(), "cmp boom") {
+		t.Fatalf("expected ComponentError hook with cmp boom, got %v", errPtr)
 	}
 
-	if callbackHits.Load() != 1 {
-		t.Fatalf("callback REST hits = %d, want 1", callbackHits.Load())
+	recMdl := httptest.NewRecorder()
+	mdlPayload := `{"id":"102","application_id":"123456789012345678","type":5,"token":"http-tok","app_permissions":"0","data":{"custom_id":"mdl:99","components":[]}}`
+	client.ServeHTTP(recMdl, signedInteractionRequest(t, priv, mdlPayload))
+	if recMdl.Code != http.StatusNoContent {
+		t.Fatalf("mdl status = %d, want 204", recMdl.Code)
+	}
+	if errPtr := modalErrSeen.Load(); errPtr == nil || !strings.Contains((*errPtr).Error(), "handler panic") {
+		t.Fatalf("expected ModalError hook on recovered panic, got %v", errPtr)
 	}
 }
 
@@ -177,9 +167,6 @@ func TestClientDecoupledContextAndShutdown(t *testing.T) {
 	client.ServeHTTP(rec2, signedInteractionRequest(t, priv, `{"type":1}`))
 	if rec2.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status after Shutdown = %d, want 503", rec2.Code)
-	}
-	if err := client.HandleInteraction(t.Context(), []byte(`{"type":1}`)); !errors.Is(err, ErrClientClosed) {
-		t.Fatalf("HandleInteraction after Shutdown = %v, want ErrClientClosed", err)
 	}
 }
 
@@ -326,17 +313,22 @@ func TestClientEdgeBranches(t *testing.T) {
 		zeroClient.releaseBuffer(nil)
 		zeroClient.releaseBuffer(buf)
 
-		if err := (&interactionContext{}).respond(t.Context(), &discord.Interaction{}, &Response{}); err == nil {
+		if err := (&interactionContext{}).respondStatic(t.Context(), bodyPingResponse); err == nil {
 			t.Fatal("expected error with nil Client")
 		}
 
 		c, priv2 := newTestClientPair(t, ClientHooks{})
-		ic := interactionContext{Client: c}
+		ic := interactionContext{Client: c, session: c.acquireSession()}
 		canceledCtx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if err := ic.respond(canceledCtx, &discord.Interaction{}, &Response{}); !errors.Is(err, context.Canceled) {
-			t.Fatalf("canceled respond = %v, want Canceled", err)
+		if err := ic.respondStatic(canceledCtx, bodyPingResponse); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled respondStatic = %v, want Canceled", err)
 		}
+		if err := ic.respondJSON(canceledCtx, &discord.ResponseMessage{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled respondJSON = %v, want Canceled", err)
+		}
+		ic.session.releaseRef()
+		ic.session.releaseRef()
 
 		bigBuf := c.acquireBuffer()
 		bigBuf.Grow(maxPooledBodyBufferCap + 4096)
@@ -392,10 +384,13 @@ func TestClientEdgeBranches(t *testing.T) {
 
 		c.writeJSON(failingWriter{}, []byte(`{"ok":true}`))
 
-		for _, raw := range []string{`{"a":`, `{"a":1`, `{"type":1e999}`} {
+		for _, raw := range []string{`{"a":`, `{"a":1`, `{"type":1e999}`, `{"nested":{"type":"x"},"list":[1,"a\"b",2]}`, `{"t\"ype":2}`} {
 			if _, err := peekInteractionType([]byte(raw)); err == nil {
 				t.Errorf("expected peekInteractionType(%q) error", raw)
 			}
+		}
+		if got, err := peekInteractionType([]byte(`{"meta":{"escaped":"\"inner"},"tags":["x",{"k":1}],"\u0074ype":2}`)); err != nil || got != discord.ApplicationCommandInteractionType {
+			t.Fatalf("escaped peekInteractionType = (%d, %v), want 2", got, err)
 		}
 	})
 
@@ -420,7 +415,11 @@ func TestClientEdgeBranches(t *testing.T) {
 		_ = c.RegisterCommand(Command{
 			Name: "nil-handler", Description: "nil",
 		})
-		if err := c.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"nil-handler","type":1}}`)); err == nil {
+		if err := c.dispatchCommand(t.Context(), &CommandInteraction{
+			Client: c,
+			ID:     1, ApplicationID: discord.AppID{Snowflake: 123456789012345678}, Token: "t",
+			Data: discord.CommandInteractionData{Name: "nil-handler"},
+		}); err == nil {
 			t.Fatal("expected error for nil SlashCommandHandler")
 		}
 
@@ -431,30 +430,45 @@ func TestClientEdgeBranches(t *testing.T) {
 			`{"type":4,"data":123}`,
 			`{"type":5,"data":123}`,
 		} {
-			if err := c.HandleInteraction(t.Context(), []byte(payload)); err == nil {
-				t.Errorf("expected HandleInteraction(%q) error", payload)
+			recBad := httptest.NewRecorder()
+			c.ServeHTTP(recBad, signedInteractionRequest(t, priv2, payload))
+			if recBad.Code != http.StatusBadRequest {
+				t.Errorf("ServeHTTP(%q) status = %d, want 400", payload, recBad.Code)
 			}
 		}
 
+		doubleDone := make(chan error, 1)
 		_ = c.RegisterCommand(Command{
 			Name: "double", Description: "double",
 			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
 				if err := itx.Defer(ctx, true); err != nil {
+					doubleDone <- err
 					return err
 				}
 				if !errors.Is(itx.Defer(ctx, true), ErrAlreadyDeferred) {
-					return errors.New("expected ErrAlreadyDeferred on second Defer")
+					err := errors.New("expected ErrAlreadyDeferred on second Defer")
+					doubleDone <- err
+					return err
 				}
 				if err := itx.SendLinearReply(ctx, "ok", false); err != nil {
+					doubleDone <- err
 					return err
 				}
 				if !errors.Is(itx.SendLinearReply(ctx, "again", false), ErrAlreadyResponded) {
-					return errors.New("expected ErrAlreadyResponded on second SendReply")
+					err := errors.New("expected ErrAlreadyResponded on second SendReply")
+					doubleDone <- err
+					return err
 				}
+				doubleDone <- nil
 				return nil
 			},
 		})
-		if err := c.HandleInteraction(t.Context(), []byte(`{"id":"1","application_id":"123456789012345678","type":2,"token":"ok-tok","app_permissions":"0","data":{"id":"2","name":"double","type":1}}`)); err != nil {
+		recDouble := httptest.NewRecorder()
+		c.ServeHTTP(recDouble, signedInteractionRequest(t, priv2, `{"id":"1","application_id":"123456789012345678","type":2,"token":"ok-tok","app_permissions":"0","data":{"id":"2","name":"double","type":1}}`))
+		if recDouble.Code != http.StatusOK {
+			t.Fatalf("double status = %d", recDouble.Code)
+		}
+		if err := <-doubleDone; err != nil {
 			t.Fatalf("double command = %v", err)
 		}
 
@@ -521,6 +535,276 @@ func TestClientEdgeBranches(t *testing.T) {
 		}
 		for range c.RegisteredCommands() {
 			break
+		}
+
+		// Exercise >128-byte subcommand lookup fallback paths cleanly.
+		longRoot := strings.Repeat("r", 70)
+		longGroup := strings.Repeat("g", 40)
+		longSub := strings.Repeat("s", 70)
+		_ = c.RegisterCommand(Command{Name: longRoot, Description: "long"})
+		_ = c.RegisterSubCommand(Command{
+			Name: longSub, Description: "long sub",
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error { return nil },
+		}, longRoot)
+		_ = c.RegisterSubCommand(Command{
+			Name: longSub, Description: "long grouped sub",
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error { return nil },
+		}, longRoot, longGroup)
+		if _, ok := c.lookupSubCommand(longRoot, longSub); !ok {
+			t.Fatal("expected long lookupSubCommand match")
+		}
+		if _, ok := c.lookupGroupedSubCommand(longRoot, longGroup, longSub); !ok {
+			t.Fatal("expected long lookupGroupedSubCommand match")
+		}
+	})
+}
+
+func TestClientCommandPermissionsAndHooks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("DedicatedHooksOrderAdminAndSubcommandIndependence", func(t *testing.T) {
+		var (
+			userHookCalled atomic.Bool
+			botHookCalled  atomic.Bool
+			preCmdCalled   atomic.Bool
+			lastMissingUsr atomic.Uint64
+			lastMissingBot atomic.Uint64
+		)
+
+		client, priv := newTestClientPair(t, ClientHooks{
+			MissingUserPermissions: func(ctx context.Context, cmd Command, itx *CommandInteraction, missing discord.PermissionFlags) {
+				userHookCalled.Store(true)
+				lastMissingUsr.Store(uint64(missing))
+				_ = itx.SendLinearReply(ctx, "missing user perms", true)
+			},
+			MissingBotPermissions: func(ctx context.Context, cmd Command, itx *CommandInteraction, missing discord.PermissionFlags) {
+				botHookCalled.Store(true)
+				lastMissingBot.Store(uint64(missing))
+				_ = itx.SendLinearReply(ctx, "missing bot perms", true)
+			},
+			PreCommand: func(ctx context.Context, cmd Command, itx *CommandInteraction) bool {
+				preCmdCalled.Store(true)
+				return true
+			},
+		})
+
+		_ = client.RegisterCommand(Command{
+			Name:                    "mod",
+			Description:             "Moderation",
+			RequiredUserPermissions: discord.BanMembersPermissionFlag | discord.KickMembersPermissionFlag,
+			RequiredBotPermissions:  discord.BanMembersPermissionFlag | discord.ManageMessagesPermissionFlag,
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+				return itx.SendLinearReply(ctx, "ok", true)
+			},
+		})
+		_ = client.RegisterSubCommand(Command{
+			Name:        "ping",
+			Description: "Independent subcommand without perms",
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+				return itx.SendLinearReply(ctx, "sub ok", true)
+			},
+		}, "mod")
+
+		// DM (no member) fails user check before bot check or PreCommand.
+		recDM := httptest.NewRecorder()
+		client.ServeHTTP(recDM, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"mod","type":1}}`))
+		if recDM.Code != http.StatusOK || !userHookCalled.Load() || botHookCalled.Load() || preCmdCalled.Load() {
+			t.Fatalf("DM check = code:%d user:%t bot:%t pre:%t", recDM.Code, userHookCalled.Load(), botHookCalled.Load(), preCmdCalled.Load())
+		}
+		if discord.PermissionFlags(lastMissingUsr.Load()) != (discord.BanMembersPermissionFlag | discord.KickMembersPermissionFlag) {
+			t.Fatalf("missing user flags = %d, want Ban|Kick", lastMissingUsr.Load())
+		}
+
+		// User has Kick only; missing BanMembers should be reported.
+		userHookCalled.Store(false)
+		recPartial := httptest.NewRecorder()
+		kickMask := strconv.FormatUint(uint64(discord.KickMembersPermissionFlag), 10)
+		client.ServeHTTP(recPartial, signedInteractionRequest(t, priv, `{"id":"2","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","member":{"permissions":"`+kickMask+`"},"data":{"id":"2","name":"mod","type":1}}`))
+		if !userHookCalled.Load() || discord.PermissionFlags(lastMissingUsr.Load()) != discord.BanMembersPermissionFlag {
+			t.Fatalf("partial user perms = hook:%t missing:%d", userHookCalled.Load(), lastMissingUsr.Load())
+		}
+
+		// User has Administrator, bot only has BanMembers -> MissingBotPermissions fires with ManageMessages.
+		userHookCalled.Store(false)
+		adminMask := strconv.FormatUint(uint64(discord.AdministratorPermissionFlag), 10)
+		banMask := strconv.FormatUint(uint64(discord.BanMembersPermissionFlag), 10)
+		recBotMiss := httptest.NewRecorder()
+		client.ServeHTTP(recBotMiss, signedInteractionRequest(t, priv, `{"id":"3","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"`+banMask+`","member":{"permissions":"`+adminMask+`"},"data":{"id":"2","name":"mod","type":1}}`))
+		if userHookCalled.Load() || !botHookCalled.Load() || preCmdCalled.Load() {
+			t.Fatalf("bot miss = user:%t bot:%t pre:%t", userHookCalled.Load(), botHookCalled.Load(), preCmdCalled.Load())
+		}
+		if discord.PermissionFlags(lastMissingBot.Load()) != discord.ManageMessagesPermissionFlag {
+			t.Fatalf("missing bot flags = %d, want ManageMessages", lastMissingBot.Load())
+		}
+
+		// Bot Administrator satisfies RequiredBotPermissions.
+		botHookCalled.Store(false)
+		recOK := httptest.NewRecorder()
+		client.ServeHTTP(recOK, signedInteractionRequest(t, priv, `{"id":"4","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"`+adminMask+`","member":{"permissions":"`+adminMask+`"},"data":{"id":"2","name":"mod","type":1}}`))
+		if recOK.Code != http.StatusOK || !preCmdCalled.Load() || !strings.Contains(recOK.Body.String(), "ok") {
+			t.Fatalf("admin pass = (%d, %s), pre=%t", recOK.Code, recOK.Body.String(), preCmdCalled.Load())
+		}
+
+		// Subcommand remains independent of parent's RequiredUserPermissions / RequiredBotPermissions.
+		recSub := httptest.NewRecorder()
+		client.ServeHTTP(recSub, signedInteractionRequest(t, priv, `{"id":"5","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","member":{"permissions":"0"},"data":{"id":"2","name":"mod","type":1,"options":[{"name":"ping","type":1}]}}`))
+		if recSub.Code != http.StatusOK || !strings.Contains(recSub.Body.String(), "sub ok") {
+			t.Fatalf("independent subcommand failed = (%d, %s)", recSub.Code, recSub.Body.String())
+		}
+	})
+
+	t.Run("FallbackToCommandErrorHook", func(t *testing.T) {
+		var seenErr atomic.Pointer[error]
+		client, priv := newTestClientPair(t, ClientHooks{
+			CommandError: func(ctx context.Context, cmd Command, itx *CommandInteraction, err error) {
+				seenErr.Store(&err)
+				_ = itx.SendLinearReply(ctx, err.Error(), true)
+			},
+		})
+
+		_ = client.RegisterCommand(Command{
+			Name:                    "fallback",
+			Description:             "Fallback perm check",
+			RequiredUserPermissions: discord.ManageGuildPermissionFlag,
+			RequiredBotPermissions:  discord.SendMessagesPermissionFlag,
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+				return itx.SendLinearReply(ctx, "ok", true)
+			},
+		})
+
+		recUserErr := httptest.NewRecorder()
+		client.ServeHTTP(recUserErr, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","member":{"permissions":"0"},"data":{"id":"2","name":"fallback","type":1}}`))
+		if errPtr := seenErr.Load(); errPtr == nil || !errors.Is(*errPtr, ErrMissingUserPermissions) {
+			t.Fatalf("expected ErrMissingUserPermissions fallback, got %v", errPtr)
+		}
+
+		seenErr.Store(nil)
+		mgrMask := strconv.FormatUint(uint64(discord.ManageGuildPermissionFlag), 10)
+		recBotErr := httptest.NewRecorder()
+		client.ServeHTTP(recBotErr, signedInteractionRequest(t, priv, `{"id":"2","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","member":{"permissions":"`+mgrMask+`"},"data":{"id":"2","name":"fallback","type":1}}`))
+		if errPtr := seenErr.Load(); errPtr == nil || !errors.Is(*errPtr, ErrMissingBotPermissions) {
+			t.Fatalf("expected ErrMissingBotPermissions fallback, got %v", errPtr)
+		}
+	})
+}
+
+func TestClientCommandTimeoutAndShutdown(t *testing.T) {
+	t.Parallel()
+
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubHex := hex.EncodeToString(pub)
+
+	t.Run("TimeoutFiresCommandErrorWithLiveParentCtxAndPostCommand", func(t *testing.T) {
+		var (
+			seenErr    atomic.Pointer[error]
+			postCalled atomic.Bool
+			hookCtxErr atomic.Bool
+		)
+
+		client := NewClient(ClientConfig{
+			Token:                 testBotToken("123456789012345678"),
+			PublicKey:             pubHex,
+			AckTimeout:            500 * time.Millisecond,
+			DefaultCommandTimeout: 20 * time.Millisecond,
+			Hooks: ClientHooks{
+				CommandError: func(ctx context.Context, cmd Command, itx *CommandInteraction, err error) {
+					seenErr.Store(&err)
+					hookCtxErr.Store(ctx.Err() != nil)
+					_ = itx.SendLinearReply(ctx, "timed out", true)
+				},
+				PostCommand: func(ctx context.Context, cmd Command, itx *CommandInteraction) {
+					postCalled.Store(true)
+				},
+			},
+		})
+		defer func() { _ = client.Shutdown(t.Context()) }()
+
+		_ = client.RegisterCommand(Command{
+			Name:        "slowdefault",
+			Description: "Uses client DefaultCommandTimeout",
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+				<-ctx.Done()
+				return nil
+			},
+		})
+		_ = client.RegisterCommand(Command{
+			Name:        "slowcustom",
+			Description: "Overrides timeout",
+			Timeout:     15 * time.Millisecond,
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+				<-ctx.Done()
+				return errors.New("partial work canceled")
+			},
+		})
+
+		for _, name := range []string{"slowdefault", "slowcustom"} {
+			seenErr.Store(nil)
+			postCalled.Store(false)
+			rec := httptest.NewRecorder()
+			client.ServeHTTP(rec, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"`+name+`","type":1}}`))
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "timed out") {
+				t.Fatalf("%s status = (%d, %s), want 200 timed out", name, rec.Code, rec.Body.String())
+			}
+			if errPtr := seenErr.Load(); errPtr == nil || !errors.Is(*errPtr, ErrCommandTimeout) {
+				t.Fatalf("%s err = %v, want ErrCommandTimeout", name, errPtr)
+			}
+			if hookCtxErr.Load() {
+				t.Fatalf("%s expected pre-timeout ctx in CommandError hook", name)
+			}
+			if !postCalled.Load() {
+				t.Fatalf("%s expected PostCommand hook to run after timeout", name)
+			}
+		}
+	})
+
+	t.Run("ShutdownCancelsTimedCommandWithoutReportingTimeout", func(t *testing.T) {
+		var seenErr atomic.Pointer[error]
+		started := make(chan struct{})
+
+		client := NewClient(ClientConfig{
+			Token:                 testBotToken("123456789012345678"),
+			PublicKey:             pubHex,
+			AckTimeout:            30 * time.Millisecond,
+			DefaultCommandTimeout: 5 * time.Second,
+			Hooks: ClientHooks{
+				CommandError: func(ctx context.Context, cmd Command, itx *CommandInteraction, err error) {
+					seenErr.Store(&err)
+				},
+			},
+		})
+
+		_ = client.RegisterCommand(Command{
+			Name:        "longwait",
+			Description: "Waits for ctx",
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			},
+		})
+
+		httpDone := make(chan struct{})
+		go func() {
+			rec := httptest.NewRecorder()
+			client.ServeHTTP(rec, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"longwait","type":1}}`))
+			close(httpDone)
+		}()
+
+		<-started
+		if err := client.Shutdown(t.Context()); err != nil {
+			t.Fatalf("Shutdown: %v", err)
+		}
+		<-httpDone
+
+		errPtr := seenErr.Load()
+		if errPtr == nil || !errors.Is(*errPtr, context.Canceled) {
+			t.Fatalf("expected context.Canceled on Shutdown, got %v", errPtr)
+		}
+		if errors.Is(*errPtr, ErrCommandTimeout) {
+			t.Fatalf("shutdown should not misreport ErrCommandTimeout, got %v", *errPtr)
 		}
 	})
 }

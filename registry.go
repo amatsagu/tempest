@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/amatsagu/tempest/discord"
 )
@@ -20,11 +21,18 @@ type (
 	ModalHandler        func(ctx context.Context, itx *ModalInteraction) error
 )
 
-// Wraps [discord.Command] with its slash and optional autocomplete handlers.
+// Wraps [discord.Command] with its handlers, timeout, and bot permission check.
 type Command struct {
 	SlashCommandHandler CommandHandler      `json:"-"`
 	AutoCompleteHandler AutoCompleteHandler `json:"-"`
 	discord.Command
+	Timeout                time.Duration           `json:"-"` // Optional execution timeout; <= 0 uses ClientConfig.DefaultCommandTimeout.
+	RequiredBotPermissions discord.PermissionFlags `json:"-"` // Bot channel permissions checked before handler dispatch.
+}
+
+type commandEntry struct {
+	fullName string
+	Command
 }
 
 // Registers a root application command (slash or context menu).
@@ -50,7 +58,7 @@ func (c *Client) RegisterCommand(cmd Command) error {
 		return fmt.Errorf("command %q is already registered", cmd.Name)
 	}
 
-	c.commands[cmd.Name] = cmd
+	c.commands[cmd.Name] = commandEntry{fullName: cmd.Name, Command: cmd}
 	c.tracef("Registered command %q.", cmd.Name)
 
 	return nil
@@ -96,7 +104,7 @@ func (c *Client) RegisterSubCommand(sub Command, parentPath ...string) error {
 		return fmt.Errorf("subcommand %q is already registered", key)
 	}
 
-	c.commands[key] = sub
+	c.commands[key] = commandEntry{fullName: key, Command: sub}
 	c.tracef("Registered subcommand %q.", key)
 
 	return nil
@@ -119,17 +127,17 @@ func (c *Client) UnregisterCommand(name string) bool {
 // Looks up a registered command or subcommand key.
 func (c *Client) FindCommand(name string) (Command, bool) {
 	c.cmdMu.RLock()
-	cmd, ok := c.commands[name]
+	entry, ok := c.commands[name]
 	c.cmdMu.RUnlock()
 
-	return cmd, ok
+	return entry.Command, ok
 }
 
 // Iterates over registered command keys ("cmd", "parent@sub", or "parent@group@sub").
 func (c *Client) RegisteredCommands() iter.Seq2[string, Command] {
 	return func(yield func(string, Command) bool) {
 		c.cmdMu.RLock()
-		snapshot := make(map[string]Command, len(c.commands))
+		snapshot := make(map[string]commandEntry, len(c.commands))
 		maps.Copy(snapshot, c.commands)
 		c.cmdMu.RUnlock()
 
@@ -140,7 +148,7 @@ func (c *Client) RegisteredCommands() iter.Seq2[string, Command] {
 		slices.Sort(keys)
 
 		for _, k := range keys {
-			if !yield(k, snapshot[k]) {
+			if !yield(k, snapshot[k].Command) {
 				return
 			}
 		}
@@ -244,38 +252,85 @@ func (c *Client) resolveCommand(itx *CommandInteraction) (Command, bool) {
 		itx.Member.GuildID = itx.GuildID
 	}
 
-	lookupName := itx.Data.Name
+	rootName := itx.Data.Name
 	subOpts := itx.Data.Options
 
-	if len(itx.Data.Options) > 0 {
-		first := itx.Data.Options[0]
+	if len(subOpts) > 0 {
+		first := subOpts[0]
 		switch first.Type {
 		case discord.SubCommandOptionType:
-			lookupName = itx.Data.Name + "@" + first.Name
-			subOpts = first.Options
+			entry, ok := c.lookupSubCommand(rootName, first.Name)
+			if ok {
+				itx.Data.Name = entry.fullName
+				itx.Data.Options = first.Options
+			}
+			return entry.Command, ok
+
 		case discord.SubCommandGroupOptionType:
 			if len(first.Options) > 0 && first.Options[0].Type == discord.SubCommandOptionType {
 				sub := first.Options[0]
-				lookupName = itx.Data.Name + "@" + first.Name + "@" + sub.Name
-				subOpts = sub.Options
+				entry, ok := c.lookupGroupedSubCommand(rootName, first.Name, sub.Name)
+				if ok {
+					itx.Data.Name = entry.fullName
+					itx.Data.Options = sub.Options
+				}
+				return entry.Command, ok
 			}
 		}
 	}
 
 	c.cmdMu.RLock()
-	cmd, ok := c.commands[lookupName]
+	entry, ok := c.commands[rootName]
 	c.cmdMu.RUnlock()
-	if ok {
-		itx.Data.Name = lookupName
-		itx.Data.Options = subOpts
+	return entry.Command, ok
+}
+
+func (c *Client) lookupSubCommand(root, sub string) (commandEntry, bool) {
+	var buf [128]byte
+	if len(root)+1+len(sub) <= len(buf) {
+		n := copy(buf[:], root)
+		buf[n] = '@'
+		n++
+		n += copy(buf[n:], sub)
+
+		c.cmdMu.RLock()
+		entry, ok := c.commands[string(buf[:n])]
+		c.cmdMu.RUnlock()
+		return entry, ok
 	}
 
-	return cmd, ok
+	c.cmdMu.RLock()
+	entry, ok := c.commands[root+"@"+sub]
+	c.cmdMu.RUnlock()
+	return entry, ok
+}
+
+func (c *Client) lookupGroupedSubCommand(root, group, sub string) (commandEntry, bool) {
+	var buf [128]byte
+	if len(root)+1+len(group)+1+len(sub) <= len(buf) {
+		n := copy(buf[:], root)
+		buf[n] = '@'
+		n++
+		n += copy(buf[n:], group)
+		buf[n] = '@'
+		n++
+		n += copy(buf[n:], sub)
+
+		c.cmdMu.RLock()
+		entry, ok := c.commands[string(buf[:n])]
+		c.cmdMu.RUnlock()
+		return entry, ok
+	}
+
+	c.cmdMu.RLock()
+	entry, ok := c.commands[root+"@"+group+"@"+sub]
+	c.cmdMu.RUnlock()
+	return entry, ok
 }
 
 func (c *Client) buildSyncCommands(filter []string, excludeMode bool) []discord.Command {
 	c.cmdMu.RLock()
-	snapshot := make(map[string]Command, len(c.commands))
+	snapshot := make(map[string]commandEntry, len(c.commands))
 	maps.Copy(snapshot, c.commands)
 	c.cmdMu.RUnlock()
 
@@ -286,9 +341,9 @@ func (c *Client) buildSyncCommands(filter []string, excludeMode bool) []discord.
 	}
 
 	roots := make(map[string]*rootTree)
-	for key, cmd := range snapshot {
+	for key, entry := range snapshot {
 		if !strings.ContainsRune(key, '@') {
-			copied := cmd.Command
+			copied := entry.Command.Command
 			if len(copied.Options) > 0 {
 				opts := make([]discord.CommandOption, len(copied.Options))
 				copy(opts, copied.Options)
