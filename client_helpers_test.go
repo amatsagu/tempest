@@ -42,7 +42,6 @@ func TestNewClientConfigAndPanics(t *testing.T) {
 		TraceLogger:                log.New(&logBuf, "[TEST] ", 0),
 		Trace:                      true,
 		DefaultInteractionContexts: []discord.InteractionContextType{discord.BotDMContextType},
-		MaxConcurrentHandlers:      -1,
 		Rest:                       r,
 	})
 	t.Cleanup(func() {

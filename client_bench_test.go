@@ -335,9 +335,8 @@ func newBenchClient(b *testing.B, hooks ClientHooks) (*Client, ed25519.PrivateKe
 
 	token := testBotToken("123456789012345678")
 	client := NewClient(ClientConfig{
-		Token:                 token,
-		PublicKey:             hex.EncodeToString(pub),
-		MaxConcurrentHandlers: -1,
+		Token:     token,
+		PublicKey: hex.EncodeToString(pub),
 		Rest: rest.NewRestClient(rest.RestClientConfig{
 			Token:      token,
 			BaseURL:    "https://discord.invalid/api/v10",

@@ -1,16 +1,19 @@
 package tempest
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -807,4 +810,311 @@ func TestClientCommandTimeoutAndShutdown(t *testing.T) {
 			t.Fatalf("shutdown should not misreport ErrCommandTimeout, got %v", *errPtr)
 		}
 	})
+}
+
+func TestClientDefaultCommandErrorHook(t *testing.T) {
+	t.Parallel()
+
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var logBuf bytes.Buffer
+	var logMu sync.Mutex
+	var patchCount atomic.Int32
+	var patchBodies []string
+	cmdDone := make(chan struct{}, 8)
+
+	token := testBotToken("123456789012345678")
+	client := NewClient(ClientConfig{
+		Token:       token,
+		PublicKey:   hex.EncodeToString(pub),
+		AckTimeout:  500 * time.Millisecond,
+		Trace:       true,
+		TraceLogger: log.New(&syncBuffer{mu: &logMu, buf: &logBuf}, "", 0),
+		Hooks: ClientHooks{
+			PostCommand: func(ctx context.Context, cmd Command, itx *CommandInteraction) {
+				cmdDone <- struct{}{}
+			},
+		},
+		Rest: rest.NewRestClient(rest.RestClientConfig{
+			Token:   token,
+			BaseURL: "https://discord.invalid/api/v10",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/messages/@original") {
+						b, _ := io.ReadAll(r.Body)
+						patchCount.Add(1)
+						logMu.Lock()
+						patchBodies = append(patchBodies, string(b))
+						logMu.Unlock()
+					}
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     make(http.Header),
+						Body:       io.NopCloser(strings.NewReader(`{"id":"1"}`)),
+					}, nil
+				}),
+			},
+		}),
+	})
+	defer func() { _ = client.Shutdown(t.Context()) }()
+
+	_ = client.RegisterCommand(Command{
+		Name: "errinline", Description: "Returns error inline",
+		SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+			return errors.New("db connection dropped")
+		},
+	})
+	_ = client.RegisterCommand(Command{
+		Name: "panicinline", Description: "Panics inline",
+		SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+			panic("boom panic trace")
+		},
+	})
+	_ = client.RegisterCommand(Command{
+		Name: "respondederr", Description: "Replies then errors",
+		SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+			if err := itx.SendLinearReply(ctx, "initial reply", false); err != nil {
+				return err
+			}
+			return errors.New("post-reply boom")
+		},
+	})
+	_ = client.RegisterCommand(Command{
+		Name: "deferrederr", Description: "Defers then errors",
+		SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+			if err := itx.Defer(ctx, true); err != nil {
+				return err
+			}
+			return errors.New("post-defer boom")
+		},
+	})
+	_ = client.RegisterCommand(Command{
+		Name: "permerr", Description: "Needs ManageGuild",
+		RequiredUserPermissions: discord.ManageGuildPermissionFlag,
+		SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+			return itx.SendLinearReply(ctx, "ok", true)
+		},
+	})
+
+	for _, name := range []string{"errinline", "panicinline", "permerr"} {
+		rec := httptest.NewRecorder()
+		client.ServeHTTP(rec, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","member":{"permissions":"0"},"data":{"id":"2","name":"`+name+`","type":1}}`))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want 200", name, rec.Code)
+		}
+		if name != "permerr" {
+			<-cmdDone
+		}
+		var res discord.ResponseMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("%s decode: %v", name, err)
+		}
+		if res.Data == nil || res.Data.Content != defaultCommandErrorMessage || res.Data.Flags&discord.EphemeralMessageFlag == 0 {
+			t.Fatalf("%s unexpected response = %+v", name, res.Data)
+		}
+	}
+
+	for _, name := range []string{"respondederr", "deferrederr"} {
+		before := patchCount.Load()
+		rec := httptest.NewRecorder()
+		client.ServeHTTP(rec, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"`+name+`","type":1}}`))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want 200", name, rec.Code)
+		}
+		<-cmdDone
+		if patchCount.Load() != before+1 {
+			t.Fatalf("%s expected REST PATCH @original, patchCount=%d", name, patchCount.Load())
+		}
+	}
+
+	logMu.Lock()
+	logs := logBuf.String()
+	bodies := append([]string(nil), patchBodies...)
+	logMu.Unlock()
+
+	for _, wantLog := range []string{"db connection dropped", "handler panic: boom panic trace", "TestClientDefaultCommandErrorHook", "goroutine ", ErrMissingUserPermissions.Error()} {
+		if !strings.Contains(logs, wantLog) {
+			t.Fatalf("expected trace logs to contain %q, got:\n%s", wantLog, logs)
+		}
+	}
+	if len(bodies) != 2 || !strings.Contains(bodies[0], defaultCommandErrorMessage) || !strings.Contains(bodies[1], defaultCommandErrorMessage) {
+		t.Fatalf("expected PATCH bodies to carry default error message, got %v", bodies)
+	}
+}
+
+func TestClientWorkerPoolReuseAndTimeoutIsolation(t *testing.T) {
+	t.Parallel()
+
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := NewClient(ClientConfig{
+		Token:                 testBotToken("123456789012345678"),
+		PublicKey:             hex.EncodeToString(pub),
+		AckTimeout:            500 * time.Millisecond,
+		MaxConcurrentHandlers: 2,
+		Hooks: ClientHooks{
+			CommandError: func(ctx context.Context, cmd Command, itx *CommandInteraction, err error) {
+				_ = itx.SendLinearReply(ctx, err.Error(), true)
+			},
+		},
+	})
+
+	_ = client.RegisterCommand(Command{
+		Name: "notimeout", Description: "No timeout configured",
+		SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+			if _, ok := ctx.Deadline(); ok {
+				return errors.New("unexpected deadline when timeout disabled")
+			}
+			return itx.SendLinearReply(ctx, "ok", true)
+		},
+	})
+	_ = client.RegisterCommand(Command{
+		Name: "timed", Description: "Timed command",
+		Timeout: 15 * time.Millisecond,
+		SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+			if _, ok := ctx.Deadline(); !ok {
+				return errors.New("expected deadline when timeout configured")
+			}
+			<-ctx.Done()
+			return nil
+		},
+	})
+
+	// Reject non-POST method early.
+	recGet := httptest.NewRecorder()
+	client.ServeHTTP(recGet, httptest.NewRequest(http.MethodGet, "/", nil))
+	if recGet.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET status = %d, want 405", recGet.Code)
+	}
+
+	// Sequential timed + untimed requests share the capped pool without leaking deadlines.
+	for i := range 6 {
+		target := "notimeout"
+		wantBody := `"ok"`
+		if i%2 == 0 {
+			target = "timed"
+			wantBody = ErrCommandTimeout.Error()
+		}
+		rec := httptest.NewRecorder()
+		client.ServeHTTP(rec, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"`+target+`","type":1}}`))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), wantBody) {
+			t.Fatalf("iter %d (%s) = (%d, %s), want %s", i, target, rec.Code, rec.Body.String(), wantBody)
+		}
+	}
+
+	client.workers.mu.Lock()
+	spawned := client.workers.workers
+	client.workers.mu.Unlock()
+	if spawned < 1 || spawned > 2 {
+		t.Fatalf("workers = %d, want in [1, 2]", spawned)
+	}
+
+	if err := client.Shutdown(t.Context()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	client.workers.mu.Lock()
+	remaining := client.workers.workers
+	client.workers.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("workers after Shutdown = %d, want 0", remaining)
+	}
+
+	t.Run("IdleShrinkWakeupAndInvalidJSONRelease", func(t *testing.T) {
+		p := NewClient(ClientConfig{
+			Token:                 testBotToken("123456789012345678"),
+			PublicKey:             hex.EncodeToString(pub),
+			AckTimeout:            500 * time.Millisecond,
+			MaxConcurrentHandlers: 1,
+		})
+		p.workers.idleTimeout = 15 * time.Millisecond
+		defer func() { _ = p.Shutdown(t.Context()) }()
+
+		holding := make(chan struct{})
+		releaseHold := make(chan struct{})
+		_ = p.RegisterCommand(Command{
+			Name: "hold", Description: "Hold briefly",
+			SlashCommandHandler: func(ctx context.Context, itx *CommandInteraction) error {
+				select {
+				case holding <- struct{}{}:
+				default:
+				}
+				<-releaseHold
+				return itx.SendLinearReply(ctx, "ok", true)
+			},
+			AutoCompleteHandler: func(ctx context.Context, itx *CommandInteraction) ([]discord.CommandOptionChoice, error) {
+				return []discord.CommandOptionChoice{{Name: "a", Value: "a"}}, nil
+			},
+		})
+
+		// First invalid JSON on type 2 and type 4 releases slot cleanly.
+		for _, typ := range []string{"2", "4"} {
+			recBad := httptest.NewRecorder()
+			p.ServeHTTP(recBad, signedInteractionRequest(t, priv, `{"type":`+typ+`,"data":123}`))
+			if recBad.Code != http.StatusBadRequest {
+				t.Fatalf("type %s invalid json = %d, want 400", typ, recBad.Code)
+			}
+		}
+
+		// Waiter blocked at MaxConcurrentHandlers=1 wakes via notifyCh once slot frees before 250ms budget.
+		done1 := make(chan int, 1)
+		go func() {
+			rec1 := httptest.NewRecorder()
+			p.ServeHTTP(rec1, signedInteractionRequest(t, priv, `{"id":"1","application_id":"123456789012345678","type":2,"token":"t","app_permissions":"0","data":{"id":"2","name":"hold","type":1}}`))
+			done1 <- rec1.Code
+		}()
+		<-holding
+
+		doneAC := make(chan int, 1)
+		go func() {
+			recAC := httptest.NewRecorder()
+			p.ServeHTTP(recAC, signedInteractionRequest(t, priv, `{"id":"2","application_id":"123456789012345678","type":4,"token":"t","app_permissions":"0","data":{"id":"2","name":"hold","type":1}}`))
+			doneAC <- recAC.Code
+		}()
+
+		time.Sleep(10 * time.Millisecond)
+		close(releaseHold)
+
+		if code := <-done1; code != http.StatusOK {
+			t.Fatalf("held command = %d, want 200", code)
+		}
+		if code := <-doneAC; code != http.StatusOK {
+			t.Fatalf("queued autocomplete = %d, want 200", code)
+		}
+
+		// Wait for idle worker shrink.
+		deadline := time.Now().Add(300 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			p.workers.mu.Lock()
+			w := p.workers.workers
+			p.workers.mu.Unlock()
+			if w == 0 {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("expected idle worker to exit after idleTimeout")
+	})
+}
+
+type syncBuffer struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return fn(r)
 }
