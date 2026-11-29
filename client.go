@@ -1,4 +1,4 @@
-// Package tempest provides a lightweight, HTTP-first Discord interactions client
+// Package tempest provides a lightweight, HTTP-only Discord interactions client
 // and REST toolkit.
 package tempest
 
@@ -60,8 +60,10 @@ func NewRest(cfg RestClientConfig) *Rest {
 
 // Optional lifecycle hooks executed around command, component, and modal handlers.
 type ClientHooks struct {
-	PreCommand   func(ctx context.Context, cmd Command, itx *CommandInteraction) bool
-	PostCommand  func(ctx context.Context, cmd Command, itx *CommandInteraction)
+	PreCommand  func(ctx context.Context, cmd Command, itx *CommandInteraction) bool
+	PostCommand func(ctx context.Context, cmd Command, itx *CommandInteraction)
+	// Invoked when a command fails, panics, times out, or lacks permissions (when Missing*Permissions is nil).
+	// When nil, defaults to an ephemeral error reply/edit with trace logging of the error and stack trace.
 	CommandError func(ctx context.Context, cmd Command, itx *CommandInteraction, err error)
 	// Invoked before PreCommand when the invoking member lacks cmd.RequiredUserPermissions.
 	// Falls back to CommandError with ErrMissingUserPermissions when nil.
@@ -89,7 +91,7 @@ type ClientConfig struct {
 	RestConfig                 rest.RestClientConfig            // Used only when Rest is nil.
 	AckTimeout                 time.Duration                    // Max wait for initial HTTP interaction reply (defaults to 2.5s).
 	DefaultCommandTimeout      time.Duration                    // Default timeout for command handlers when Command.Timeout <= 0 (<= 0 disables).
-	MaxConcurrentHandlers      int                              // Concurrency cap (0 uses max(GOMAXPROCS*64, 512); < 0 disables limit).
+	MaxConcurrentHandlers      int                              // Bounded worker pool cap (<= 0 uses max(GOMAXPROCS*64, 512)).
 	Trace                      bool                             // Enables verbose diagnostic tracing.
 }
 
@@ -100,7 +102,7 @@ type Client struct {
 	cancel                context.CancelFunc
 	Rest                  *rest.RestClient
 	traceLogger           *log.Logger
-	sem                   chan struct{}
+	workers               *httpWorkerPool
 	commands              map[string]commandEntry
 	components            *patternRouter[ComponentHandler]
 	modals                *patternRouter[ModalHandler]
@@ -182,15 +184,12 @@ func NewClient(cfg ClientConfig) *Client {
 		ackTimeout = defaultAckTimeout
 	}
 
-	var sem chan struct{}
-	switch {
-	case cfg.MaxConcurrentHandlers == 0:
-		sem = make(chan struct{}, max(runtime.GOMAXPROCS(0)*64, 512))
-	case cfg.MaxConcurrentHandlers > 0:
-		sem = make(chan struct{}, cfg.MaxConcurrentHandlers)
+	maxConcurrent := cfg.MaxConcurrentHandlers
+	if maxConcurrent <= 0 {
+		maxConcurrent = max(runtime.GOMAXPROCS(0)*64, 512)
 	}
 
-	return &Client{
+	client := &Client{
 		baseCtx:               baseCtx,
 		cancel:                cancel,
 		Rest:                  restClient,
@@ -202,7 +201,6 @@ func NewClient(cfg ClientConfig) *Client {
 		trace:                 trace,
 		ackTimeout:            ackTimeout,
 		defaultCommandTimeout: cfg.DefaultCommandTimeout,
-		sem:                   sem,
 		commands:              make(map[string]commandEntry),
 		components:            newPatternRouter[ComponentHandler](),
 		modals:                newPatternRouter[ModalHandler](),
@@ -233,6 +231,8 @@ func NewClient(cfg ClientConfig) *Client {
 			},
 		},
 	}
+	client.workers = newHTTPWorkerPool(client, maxConcurrent)
+	return client
 }
 
 func (c *Client) tracef(format string, v ...any) {
@@ -243,8 +243,8 @@ func (c *Client) tracef(format string, v ...any) {
 	c.traceLogger.Printf("[CLIENT] "+format, v...)
 }
 
-// Marks the client closed, cancels active interaction contexts, and waits until all
-// in-flight handlers finish or ctx expires.
+// Marks the client closed, cancels active interaction contexts, stops idle workers,
+// and waits until all in-flight handlers finish or ctx expires.
 func (c *Client) Shutdown(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -254,6 +254,7 @@ func (c *Client) Shutdown(ctx context.Context) error {
 	if c.cancel != nil {
 		c.cancel()
 	}
+	c.workers.stop()
 
 	done := make(chan struct{})
 	go func() {

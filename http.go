@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 
@@ -22,7 +23,7 @@ const (
 	sessionTimedOut
 )
 
-const semaphoreWaitBudget = 250 * time.Millisecond
+const defaultCommandErrorMessage = "Something went wrong while running this command. Please try again later."
 
 var (
 	bodyPingResponse              = fmt.Appendf(nil, `{"type":%d}`, discord.PongResponseType)
@@ -207,6 +208,11 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
 	rawData, buf, verified := c.verifyRequest(r, c.PublicKey, maxRequestBodySize)
 	if !verified {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -216,7 +222,9 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	itxType, err := peekInteractionType(rawData)
 	if err != nil {
-		c.tracef("Failed to peek interaction type: %v", err)
+		if c.trace {
+			c.tracef("Failed to peek interaction type: %v", err)
+		}
 		http.Error(w, "bad request - invalid body json payload", http.StatusBadRequest)
 		return
 	}
@@ -227,51 +235,82 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	reqCtx := r.Context()
-	if !c.tryAcquireSlotHTTP(reqCtx) {
-		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
-		return
-	}
 
 	switch itxType {
-	case discord.ApplicationCommandInteractionType:
-		itx := new(CommandInteraction)
-		if err := json.Unmarshal(rawData, itx); err != nil {
-			c.releaseSlot()
-			c.tracef("Failed to unmarshal command interaction: %v", err)
+	case discord.ApplicationCommandInteractionType,
+		discord.MessageComponentInteractionType,
+		discord.ModalSubmitInteractionType:
+		slot, ok := c.workers.acquire(reqCtx)
+		if !ok {
+			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+
+		task := workerTask{
+			reqCtx: reqCtx,
+			kind:   itxType,
+		}
+
+		var unmarshalErr error
+		switch itxType {
+		case discord.ApplicationCommandInteractionType:
+			itx := new(CommandInteraction)
+			unmarshalErr = json.Unmarshal(rawData, itx)
+			if unmarshalErr == nil {
+				session := c.acquireSession()
+				itx.Client = c
+				itx.session = session
+				task.session = session
+				task.cmd = itx
+			}
+
+		case discord.MessageComponentInteractionType:
+			itx := new(ComponentInteraction)
+			unmarshalErr = json.Unmarshal(rawData, itx)
+			if unmarshalErr == nil {
+				session := c.acquireSession()
+				itx.Client = c
+				itx.session = session
+				task.session = session
+				task.cmp = itx
+			}
+
+		case discord.ModalSubmitInteractionType:
+			itx := new(ModalInteraction)
+			unmarshalErr = json.Unmarshal(rawData, itx)
+			if unmarshalErr == nil {
+				session := c.acquireSession()
+				itx.Client = c
+				itx.session = session
+				task.session = session
+				task.mdl = itx
+			}
+		}
+
+		if unmarshalErr != nil {
+			c.workers.releaseUnused(slot)
+			if c.trace {
+				c.tracef("Failed to unmarshal interaction type %d: %v", itxType, unmarshalErr)
+			}
 			http.Error(w, "bad request - invalid body json payload", http.StatusBadRequest)
 			return
 		}
 
-		session := c.acquireSession()
-		itx.Client = c
-		itx.session = session
-
-		c.wg.Add(1)
-		go c.runHTTPCommand(reqCtx, session, itx)
-		c.awaitResponse(reqCtx, w, session)
-
-	case discord.MessageComponentInteractionType:
-		itx := new(ComponentInteraction)
-		if err := json.Unmarshal(rawData, itx); err != nil {
-			c.releaseSlot()
-			c.tracef("Failed to unmarshal component interaction: %v", err)
-			http.Error(w, "bad request - invalid body json payload", http.StatusBadRequest)
-			return
-		}
-
-		session := c.acquireSession()
-		itx.Client = c
-		itx.session = session
-
-		c.wg.Add(1)
-		go c.runHTTPComponent(reqCtx, session, itx)
-		c.awaitResponse(reqCtx, w, session)
+		slot.ch <- task
+		c.awaitResponse(reqCtx, w, task.session)
 
 	case discord.ApplicationCommandAutoCompleteInteractionType:
+		if !c.workers.acquireInline(reqCtx) {
+			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+
 		itx := new(CommandInteraction)
 		if err := json.Unmarshal(rawData, itx); err != nil {
-			c.releaseSlot()
-			c.tracef("Failed to unmarshal autocomplete interaction: %v", err)
+			c.workers.releaseInline()
+			if c.trace {
+				c.tracef("Failed to unmarshal autocomplete interaction: %v", err)
+			}
 			http.Error(w, "bad request - invalid body json payload", http.StatusBadRequest)
 			return
 		}
@@ -279,84 +318,13 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		itx.Client = c
 		c.serveAutocompleteHTTP(w, reqCtx, itx)
 
-	case discord.ModalSubmitInteractionType:
-		itx := new(ModalInteraction)
-		if err := json.Unmarshal(rawData, itx); err != nil {
-			c.releaseSlot()
-			c.tracef("Failed to unmarshal modal interaction: %v", err)
-			http.Error(w, "bad request - invalid body json payload", http.StatusBadRequest)
-			return
-		}
-
-		session := c.acquireSession()
-		itx.Client = c
-		itx.session = session
-
-		c.wg.Add(1)
-		go c.runHTTPModal(reqCtx, session, itx)
-		c.awaitResponse(reqCtx, w, session)
-
 	default:
-		c.releaseSlot()
 		http.Error(w, "bad request - unsupported interaction type", http.StatusBadRequest)
 	}
 }
 
-func (c *Client) runHTTPCommand(reqCtx context.Context, session *httpSession, itx *CommandInteraction) {
-	defer c.wg.Done()
-	defer c.releaseSlot()
-	defer session.releaseRef()
-	defer session.finishEmpty()
-
-	ctx, cancel, stop := c.interactionContext(reqCtx, session)
-	if cancel != nil {
-		defer cancel()
-	}
-	if stop != nil {
-		defer stop()
-	}
-
-	_ = c.dispatchCommand(ctx, itx)
-}
-
-func (c *Client) runHTTPComponent(reqCtx context.Context, session *httpSession, itx *ComponentInteraction) {
-	defer c.wg.Done()
-	defer c.releaseSlot()
-	defer session.releaseRef()
-	defer session.finishEmpty()
-
-	ctx, cancel, stop := c.interactionContext(reqCtx, session)
-	if cancel != nil {
-		defer cancel()
-	}
-	if stop != nil {
-		defer stop()
-	}
-
-	_ = c.dispatchComponent(ctx, itx)
-}
-
-func (c *Client) runHTTPModal(reqCtx context.Context, session *httpSession, itx *ModalInteraction) {
-	defer c.wg.Done()
-	defer c.releaseSlot()
-	defer session.releaseRef()
-	defer session.finishEmpty()
-
-	ctx, cancel, stop := c.interactionContext(reqCtx, session)
-	if cancel != nil {
-		defer cancel()
-	}
-	if stop != nil {
-		defer stop()
-	}
-
-	_ = c.dispatchModal(ctx, itx)
-}
-
 func (c *Client) serveAutocompleteHTTP(w http.ResponseWriter, reqCtx context.Context, itx *CommandInteraction) {
-	c.wg.Add(1)
-	defer c.wg.Done()
-	defer c.releaseSlot()
+	defer c.workers.releaseInline()
 
 	ctx := c.baseCtx
 	if reqCtx != nil && reqCtx != context.Background() && reqCtx != context.TODO() {
@@ -427,43 +395,6 @@ func (c *Client) awaitResponse(reqCtx context.Context, w http.ResponseWriter, se
 	}
 }
 
-func (c *Client) tryAcquireSlotHTTP(reqCtx context.Context) bool {
-	if c.sem == nil {
-		return true
-	}
-
-	select {
-	case c.sem <- struct{}{}:
-		return true
-	default:
-	}
-
-	timer := c.acquireTimer(semaphoreWaitBudget)
-	defer c.releaseTimer(timer)
-
-	var done <-chan struct{}
-	if reqCtx != nil {
-		done = reqCtx.Done()
-	}
-
-	select {
-	case c.sem <- struct{}{}:
-		return true
-	case <-timer.C:
-		return false
-	case <-done:
-		return false
-	case <-c.baseCtx.Done():
-		return false
-	}
-}
-
-func (c *Client) releaseSlot() {
-	if c.sem != nil {
-		<-c.sem
-	}
-}
-
 func missingUserPermissions(required discord.PermissionFlags, itx *CommandInteraction) discord.PermissionFlags {
 	if required == 0 {
 		return 0
@@ -490,7 +421,9 @@ func missingBotPermissions(required discord.PermissionFlags, itx *CommandInterac
 func (c *Client) dispatchCommand(ctx context.Context, itx *CommandInteraction) error {
 	cmd, ok := c.resolveCommand(itx)
 	if !ok {
-		c.tracef("Unknown command %q (interaction ID = %s).", itx.Data.Name, itx.ID.String())
+		if c.trace {
+			c.tracef("Unknown command %q (interaction ID = %d).", itx.Data.Name, itx.ID)
+		}
 		if itx.session != nil {
 			itx.session.tryRespond(bodyUnknownCommandResponse, nil)
 		}
@@ -498,48 +431,48 @@ func (c *Client) dispatchCommand(ctx context.Context, itx *CommandInteraction) e
 	}
 
 	if cmd.SlashCommandHandler == nil {
-		return fmt.Errorf("command %q has nil SlashCommandHandler", itx.Data.Name)
+		err := fmt.Errorf("command %q has nil SlashCommandHandler", itx.Data.Name)
+		c.handleCommandError(ctx, cmd, itx, err)
+		return err
 	}
 
 	if missing := missingUserPermissions(cmd.RequiredUserPermissions, itx); missing != 0 {
 		err := fmt.Errorf("%w: missing 0x%x", ErrMissingUserPermissions, missing)
-		c.tracef("Command %q rejected user permissions (interaction ID = %s): missing 0x%x.", itx.Data.Name, itx.ID.String(), missing)
 		if c.hooks.MissingUserPermissions != nil {
+			if c.trace {
+				c.tracef("Command %q rejected user permissions (interaction ID = %d): missing 0x%x.", itx.Data.Name, itx.ID, missing)
+			}
 			c.hooks.MissingUserPermissions(ctx, cmd, itx, missing)
-		} else if c.hooks.CommandError != nil {
-			c.hooks.CommandError(ctx, cmd, itx, err)
+		} else {
+			c.handleCommandError(ctx, cmd, itx, err)
 		}
 		return err
 	}
 
 	if missing := missingBotPermissions(cmd.RequiredBotPermissions, itx); missing != 0 {
 		err := fmt.Errorf("%w: missing 0x%x", ErrMissingBotPermissions, missing)
-		c.tracef("Command %q rejected bot permissions (interaction ID = %s): missing 0x%x.", itx.Data.Name, itx.ID.String(), missing)
 		if c.hooks.MissingBotPermissions != nil {
+			if c.trace {
+				c.tracef("Command %q rejected bot permissions (interaction ID = %d): missing 0x%x.", itx.Data.Name, itx.ID, missing)
+			}
 			c.hooks.MissingBotPermissions(ctx, cmd, itx, missing)
-		} else if c.hooks.CommandError != nil {
-			c.hooks.CommandError(ctx, cmd, itx, err)
+		} else {
+			c.handleCommandError(ctx, cmd, itx, err)
 		}
 		return err
 	}
 
-	c.tracef("Dispatching command %q (interaction ID = %s).", itx.Data.Name, itx.ID.String())
+	if c.trace {
+		c.tracef("Dispatching command %q (interaction ID = %d).", itx.Data.Name, itx.ID)
+	}
 
 	if c.hooks.PreCommand != nil && !c.hooks.PreCommand(ctx, cmd, itx) {
 		return nil
 	}
 
-	parentCtx := ctx
-	runCtx := parentCtx
 	timeout := cmd.Timeout
 	if timeout <= 0 {
 		timeout = c.defaultCommandTimeout
-	}
-
-	var cancelTimeout context.CancelFunc
-	if timeout > 0 {
-		runCtx, cancelTimeout = context.WithTimeout(parentCtx, timeout)
-		defer cancelTimeout()
 	}
 
 	var start time.Time
@@ -547,45 +480,100 @@ func (c *Client) dispatchCommand(ctx context.Context, itx *CommandInteraction) e
 		start = time.Now()
 	}
 
-	err := callCommand(runCtx, cmd.SlashCommandHandler, itx)
+	var err error
+	if timeout > 0 {
+		runCtx, cancelTimeout := context.WithTimeout(ctx, timeout)
+		err = callCommand(runCtx, cmd.SlashCommandHandler, itx)
+		if runCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+			if err == nil || errors.Is(err, context.DeadlineExceeded) {
+				err = ErrCommandTimeout
+			} else {
+				err = fmt.Errorf("%w: %w", ErrCommandTimeout, err)
+			}
+		}
+		cancelTimeout()
+	} else {
+		err = callCommand(ctx, cmd.SlashCommandHandler, itx)
+	}
+
 	if c.trace {
 		c.tracef("Command %q completed in %s.", cmd.Name, time.Since(start))
 	}
 
-	if cancelTimeout != nil && runCtx.Err() == context.DeadlineExceeded && parentCtx.Err() == nil {
-		if err == nil || errors.Is(err, context.DeadlineExceeded) {
-			err = ErrCommandTimeout
-		} else {
-			err = fmt.Errorf("%w: %w", ErrCommandTimeout, err)
-		}
-	}
-
 	if err != nil {
-		c.tracef("Command %q failed (interaction ID = %s): %v", itx.Data.Name, itx.ID.String(), err)
-		if c.hooks.CommandError != nil {
-			c.hooks.CommandError(parentCtx, cmd, itx, err)
-		}
+		c.handleCommandError(ctx, cmd, itx, err)
 	}
 
 	if c.hooks.PostCommand != nil {
-		c.hooks.PostCommand(parentCtx, cmd, itx)
+		c.hooks.PostCommand(ctx, cmd, itx)
 	}
 
 	return err
 }
 
+func (c *Client) handleCommandError(ctx context.Context, cmd Command, itx *CommandInteraction, err error) {
+	if c.hooks.CommandError != nil {
+		if c.trace {
+			if stack := extractPanicStack(err); len(stack) > 0 {
+				c.tracef("Command %q failed (interaction ID = %d): %v\n%s", itx.Data.Name, itx.ID, err, stack)
+			} else {
+				c.tracef("Command %q failed (interaction ID = %d): %v", itx.Data.Name, itx.ID, err)
+			}
+		}
+		c.hooks.CommandError(ctx, cmd, itx, err)
+		return
+	}
+
+	c.defaultCommandError(ctx, cmd, itx, err)
+}
+
+func (c *Client) defaultCommandError(ctx context.Context, cmd Command, itx *CommandInteraction, err error) {
+	if c.trace {
+		stack := extractPanicStack(err)
+		if len(stack) == 0 {
+			stack = debug.Stack()
+		}
+		c.tracef("Command %q failed (interaction ID = %d): %v\n%s", cmd.Name, itx.ID, err, stack)
+	}
+
+	if itx == nil || ctx == nil || ctx.Err() != nil {
+		return
+	}
+
+	var replyErr error
+	if itx.Responded() {
+		replyErr = itx.EditLinearReply(ctx, defaultCommandErrorMessage, true)
+	} else {
+		replyErr = itx.SendLinearReply(ctx, defaultCommandErrorMessage, true)
+	}
+
+	if replyErr != nil && c.trace {
+		c.tracef("Default CommandError reply failed for %q (interaction ID = %d): %v", cmd.Name, itx.ID, replyErr)
+	}
+}
+
 func (c *Client) runAutoComplete(ctx context.Context, itx *CommandInteraction) ([]discord.CommandOptionChoice, error) {
 	cmd, ok := c.resolveCommand(itx)
 	if !ok || cmd.AutoCompleteHandler == nil {
-		c.tracef("Dropped autocomplete for %q (interaction ID = %s).", itx.Data.Name, itx.ID.String())
+		if c.trace {
+			c.tracef("Dropped autocomplete for %q (interaction ID = %d).", itx.Data.Name, itx.ID)
+		}
 		return nil, nil
 	}
 
-	c.tracef("Dispatching autocomplete for %q (interaction ID = %s).", itx.Data.Name, itx.ID.String())
+	if c.trace {
+		c.tracef("Dispatching autocomplete for %q (interaction ID = %d).", itx.Data.Name, itx.ID)
+	}
 
 	choices, err := callAutoComplete(ctx, cmd.AutoCompleteHandler, itx)
 	if err != nil {
-		c.tracef("Autocomplete %q failed (interaction ID = %s): %v", itx.Data.Name, itx.ID.String(), err)
+		if c.trace {
+			if stack := extractPanicStack(err); len(stack) > 0 {
+				c.tracef("Autocomplete %q failed (interaction ID = %d): %v\n%s", itx.Data.Name, itx.ID, err, stack)
+			} else {
+				c.tracef("Autocomplete %q failed (interaction ID = %d): %v\n%s", itx.Data.Name, itx.ID, err, debug.Stack())
+			}
+		}
 		if c.hooks.CommandError != nil {
 			c.hooks.CommandError(ctx, cmd, itx, err)
 		}
@@ -597,7 +585,9 @@ func (c *Client) runAutoComplete(ctx context.Context, itx *CommandInteraction) (
 func (c *Client) dispatchComponent(ctx context.Context, itx *ComponentInteraction) error {
 	handler, params, extra, n, ok := c.components.match(itx.Data.CustomID)
 	if !ok {
-		c.tracef("Dropped unhandled component %q (interaction ID = %s).", itx.Data.CustomID, itx.ID.String())
+		if c.trace {
+			c.tracef("Dropped unhandled component %q (interaction ID = %d).", itx.Data.CustomID, itx.ID)
+		}
 		return fmt.Errorf("%w: %s", ErrUnknownComponent, itx.Data.CustomID)
 	}
 
@@ -605,7 +595,9 @@ func (c *Client) dispatchComponent(ctx context.Context, itx *ComponentInteractio
 	itx.extraParams = extra
 	itx.paramCount = n
 
-	c.tracef("Dispatching component %q (interaction ID = %s).", itx.Data.CustomID, itx.ID.String())
+	if c.trace {
+		c.tracef("Dispatching component %q (interaction ID = %d).", itx.Data.CustomID, itx.ID)
+	}
 
 	if c.hooks.PreComponent != nil && !c.hooks.PreComponent(ctx, itx) {
 		return nil
@@ -613,7 +605,13 @@ func (c *Client) dispatchComponent(ctx context.Context, itx *ComponentInteractio
 
 	err := callComponent(ctx, handler, itx)
 	if err != nil {
-		c.tracef("Component %q failed (interaction ID = %s): %v", itx.Data.CustomID, itx.ID.String(), err)
+		if c.trace {
+			if stack := extractPanicStack(err); len(stack) > 0 {
+				c.tracef("Component %q failed (interaction ID = %d): %v\n%s", itx.Data.CustomID, itx.ID, err, stack)
+			} else {
+				c.tracef("Component %q failed (interaction ID = %d): %v", itx.Data.CustomID, itx.ID, err)
+			}
+		}
 		if c.hooks.ComponentError != nil {
 			c.hooks.ComponentError(ctx, itx, err)
 		}
@@ -629,7 +627,9 @@ func (c *Client) dispatchComponent(ctx context.Context, itx *ComponentInteractio
 func (c *Client) dispatchModal(ctx context.Context, itx *ModalInteraction) error {
 	handler, params, extra, n, ok := c.modals.match(itx.Data.CustomID)
 	if !ok {
-		c.tracef("Dropped unhandled modal %q (interaction ID = %s).", itx.Data.CustomID, itx.ID.String())
+		if c.trace {
+			c.tracef("Dropped unhandled modal %q (interaction ID = %d).", itx.Data.CustomID, itx.ID)
+		}
 		return fmt.Errorf("%w: %s", ErrUnknownModal, itx.Data.CustomID)
 	}
 
@@ -637,7 +637,9 @@ func (c *Client) dispatchModal(ctx context.Context, itx *ModalInteraction) error
 	itx.extraParams = extra
 	itx.paramCount = n
 
-	c.tracef("Dispatching modal %q (interaction ID = %s).", itx.Data.CustomID, itx.ID.String())
+	if c.trace {
+		c.tracef("Dispatching modal %q (interaction ID = %d).", itx.Data.CustomID, itx.ID)
+	}
 
 	if c.hooks.PreModal != nil && !c.hooks.PreModal(ctx, itx) {
 		return nil
@@ -645,7 +647,13 @@ func (c *Client) dispatchModal(ctx context.Context, itx *ModalInteraction) error
 
 	err := callModal(ctx, handler, itx)
 	if err != nil {
-		c.tracef("Modal %q failed (interaction ID = %s): %v", itx.Data.CustomID, itx.ID.String(), err)
+		if c.trace {
+			if stack := extractPanicStack(err); len(stack) > 0 {
+				c.tracef("Modal %q failed (interaction ID = %d): %v\n%s", itx.Data.CustomID, itx.ID, err, stack)
+			} else {
+				c.tracef("Modal %q failed (interaction ID = %d): %v", itx.Data.CustomID, itx.ID, err)
+			}
+		}
 		if c.hooks.ModalError != nil {
 			c.hooks.ModalError(ctx, itx, err)
 		}
@@ -658,11 +666,39 @@ func (c *Client) dispatchModal(ctx context.Context, itx *ModalInteraction) error
 	return err
 }
 
-func recoverHandlerPanic(r any) error {
-	if rErr, ok := r.(error); ok {
-		return fmt.Errorf("handler panic: %w", rErr)
+type handlerPanicError struct {
+	err   error
+	raw   any
+	stack []byte
+}
+
+func (e *handlerPanicError) Error() string {
+	if e.err != nil {
+		return "handler panic: " + e.err.Error()
 	}
-	return fmt.Errorf("handler panic: %v", r)
+	return fmt.Sprintf("handler panic: %v", e.raw)
+}
+
+func (e *handlerPanicError) Unwrap() error {
+	return e.err
+}
+
+func extractPanicStack(err error) []byte {
+	if pErr, ok := errors.AsType[*handlerPanicError](err); ok {
+		return pErr.stack
+	}
+	return nil
+}
+
+func recoverHandlerPanic(r any) error {
+	p := &handlerPanicError{
+		raw:   r,
+		stack: debug.Stack(),
+	}
+	if rErr, ok := r.(error); ok {
+		p.err = rErr
+	}
+	return p
 }
 
 func callCommand(ctx context.Context, fn CommandHandler, itx *CommandInteraction) (err error) {
@@ -709,6 +745,10 @@ func (c *Client) writeJSON(w http.ResponseWriter, data []byte) {
 }
 
 func (c *Client) verifyRequest(r *http.Request, key ed25519.PublicKey, maxSize int64) (rawData []byte, buf *bytes.Buffer, ok bool) {
+	if r.ContentLength > maxSize {
+		return nil, nil, false
+	}
+
 	signature := r.Header.Get("X-Signature-Ed25519")
 	if len(signature) != ed25519.SignatureSize*2 {
 		return nil, nil, false
@@ -727,19 +767,19 @@ func (c *Client) verifyRequest(r *http.Request, key ed25519.PublicKey, maxSize i
 		return nil, nil, false
 	}
 
-	buf = c.acquireBuffer()
-	buf.WriteString(timestamp)
-
 	defer func() {
-		if err := r.Body.Close(); err != nil {
+		if err := r.Body.Close(); err != nil && c.trace {
 			c.tracef("Failed to close request body: %v", err)
 		}
 	}()
 
-	lr := c.acquireLimitedReader(r.Body, maxSize)
+	buf = c.acquireBuffer()
+	buf.WriteString(timestamp)
+
+	lr := c.acquireLimitedReader(r.Body, maxSize+1)
 	_, err := buf.ReadFrom(lr)
 	c.releaseLimitedReader(lr)
-	if err != nil {
+	if err != nil || int64(buf.Len()-len(timestamp)) > maxSize {
 		c.releaseBuffer(buf)
 		return nil, nil, false
 	}
