@@ -52,9 +52,10 @@ func Register(client *tempest.Client) ([]tempest.Command, error) {
 	}
 
 	adminClear := tempest.Command{
-		Name:                "clear",
-		Description:         "Clear all tags saved in this server.",
-		SlashCommandHandler: tag.adminClear,
+		Name:                    "clear",
+		Description:             "Clear all tags saved in this server.",
+		RequiredUserPermissions: discord.ManageGuildPermissionFlag,
+		SlashCommandHandler:     tag.adminClear,
 	}
 
 	definitions := []tempest.Command{root, add, show, remove, list}

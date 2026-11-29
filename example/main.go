@@ -70,6 +70,7 @@ func run() error {
 		Token:                      token,
 		PublicKey:                  publicKey,
 		DefaultInteractionContexts: []discord.InteractionContextType{discord.GuildContextType},
+		DefaultCommandTimeout:      10 * time.Second,
 		Trace:                      trace,
 		Hooks: tempest.ClientHooks{
 			PreCommand:  botStats.PreCommand,
@@ -78,8 +79,20 @@ func run() error {
 				botStats.RecordCommandError(ctx, cmd, itx, err)
 				util.Logger.Printf("command %q failed (interaction %s): %v", itx.Data.Name, itx.ID, err)
 				if !itx.Responded() {
-					_ = itx.SendLinearReply(ctx, "Command failed: "+err.Error(), true)
+					msg := "Command failed: " + err.Error()
+					if errors.Is(err, tempest.ErrCommandTimeout) {
+						msg = "Command timed out before completing."
+					}
+					_ = itx.SendLinearReply(ctx, msg, true)
 				}
+			},
+			MissingUserPermissions: func(ctx context.Context, cmd tempest.Command, itx *tempest.CommandInteraction, missing discord.PermissionFlags) {
+				util.Logger.Printf("user denied on %q (missing 0x%x)", itx.Data.Name, missing)
+				_ = itx.SendLinearReply(ctx, "You lack the required permissions to run this command.", true)
+			},
+			MissingBotPermissions: func(ctx context.Context, cmd tempest.Command, itx *tempest.CommandInteraction, missing discord.PermissionFlags) {
+				util.Logger.Printf("bot denied on %q (missing 0x%x)", itx.Data.Name, missing)
+				_ = itx.SendLinearReply(ctx, "I lack the required permissions in this channel.", true)
 			},
 			PreComponent:  botStats.PreComponent,
 			PostComponent: botStats.PostComponent,

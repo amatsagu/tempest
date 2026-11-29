@@ -90,9 +90,10 @@ func TestExampleBotEndToEndAndHooks(t *testing.T) {
 	botStats := stats.NewStats()
 
 	client := tempest.NewClient(tempest.ClientConfig{
-		Context:   t.Context(),
-		Token:     token,
-		PublicKey: hex.EncodeToString(pub),
+		Context:               t.Context(),
+		Token:                 token,
+		PublicKey:             hex.EncodeToString(pub),
+		DefaultCommandTimeout: 10 * time.Second,
 		Rest: rest.NewRestClient(rest.RestClientConfig{
 			Token:   token,
 			BaseURL: apiSrv.URL,
@@ -105,6 +106,9 @@ func TestExampleBotEndToEndAndHooks(t *testing.T) {
 				if !itx.Responded() {
 					_ = itx.SendLinearReply(ctx, "Command failed: "+err.Error(), true)
 				}
+			},
+			MissingUserPermissions: func(ctx context.Context, cmd tempest.Command, itx *tempest.CommandInteraction, missing discord.PermissionFlags) {
+				_ = itx.SendLinearReply(ctx, "Missing user permissions.", true)
 			},
 			PreComponent:  botStats.PreComponent,
 			PostComponent: botStats.PostComponent,
@@ -253,7 +257,11 @@ func TestExampleBotEndToEndAndHooks(t *testing.T) {
 	if showErr.Data == nil || !strings.Contains(showErr.Data.Content, "tag") {
 		t.Fatalf("expected error reply for missing tag: %+v", showErr)
 	}
-	clearResp := postSigned(t, client, priv, `{"id":"15","application_id":"123456789012345678","type":2,"token":"t","guild_id":"77","app_permissions":"0","data":{"id":"6","name":"tag","type":1,"options":[{"name":"admin","type":2,"options":[{"name":"clear","type":1}]}]}}`)
+	clearDenied := postSigned(t, client, priv, `{"id":"150","application_id":"123456789012345678","type":2,"token":"t","guild_id":"77","app_permissions":"0","member":{"permissions":"0"},"data":{"id":"6","name":"tag","type":1,"options":[{"name":"admin","type":2,"options":[{"name":"clear","type":1}]}]}}`)
+	if clearDenied.Data == nil || clearDenied.Data.Content != "Missing user permissions." {
+		t.Fatalf("/tag admin clear denied = %+v, want Missing user permissions.", clearDenied)
+	}
+	clearResp := postSigned(t, client, priv, `{"id":"15","application_id":"123456789012345678","type":2,"token":"t","guild_id":"77","app_permissions":"0","member":{"permissions":"32"},"data":{"id":"6","name":"tag","type":1,"options":[{"name":"admin","type":2,"options":[{"name":"clear","type":1}]}]}}`)
 	if clearResp.Data == nil || !strings.Contains(clearResp.Data.Content, "Cleared all tags") {
 		t.Fatalf("/tag admin clear = %+v", clearResp)
 	}
