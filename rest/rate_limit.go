@@ -249,10 +249,10 @@ func (rl *RateLimiter) Wait(ctx context.Context, method, path string) (func(http
 		return nil, err
 	}
 
+	// Keep one owned key string and reuse its major-route substring in the callback.
 	keyStr := string(keyBytes)
-	majorStr := string(major)
 	return func(headers http.Header) {
-		rl.releaseKey([]byte(keyStr), []byte(majorStr), headers)
+		rl.releaseKey([]byte(keyStr), []byte(keyStr[majorStart:majorEnd]), headers)
 	}, nil
 }
 

@@ -222,6 +222,15 @@ func writeMultipartContext(ctx context.Context, writer *multipart.Writer, jsonPa
 }
 
 func (c *RestClient) buildRequest(ctx context.Context, method, route string, body io.Reader, contentType, auditLogReason string, headers http.Header) (*http.Request, error) {
+	if method == "" {
+		method = http.MethodGet
+	} else if !validRequestMethod(method) {
+		return nil, fmt.Errorf("net/http: invalid method %q", method)
+	}
+	if ctx == nil {
+		return nil, errors.New("net/http: nil Context")
+	}
+
 	var parsedURL *url.URL
 	if !strings.ContainsAny(route, "?#%") {
 		parsedURL = &url.URL{
@@ -237,12 +246,7 @@ func (c *RestClient) buildRequest(ctx context.Context, method, route string, bod
 		}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, "", body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.URL = parsedURL
+	req := newRequestWithURL(ctx, method, parsedURL, body)
 	req.Host = c.baseHost
 
 	hdr := req.Header
@@ -264,6 +268,83 @@ func (c *RestClient) buildRequest(ctx context.Context, method, route string, bod
 	}
 
 	return req, nil
+}
+
+func newRequestWithURL(ctx context.Context, method string, parsedURL *url.URL, body io.Reader) *http.Request {
+	req := &http.Request{
+		Method:     method,
+		URL:        parsedURL,
+		Proto:      "HTTP/1.1",
+		ProtoMajor: 1,
+		ProtoMinor: 1,
+		Header:     make(http.Header),
+		Host:       parsedURL.Host,
+	}
+
+	if body != nil {
+		if rc, ok := body.(io.ReadCloser); ok {
+			req.Body = rc
+		} else {
+			req.Body = io.NopCloser(body)
+		}
+
+		switch v := body.(type) {
+		case *bytes.Buffer:
+			req.ContentLength = int64(v.Len())
+			buf := v.Bytes()
+			req.GetBody = func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(buf)), nil
+			}
+		case *bytes.Reader:
+			req.ContentLength = int64(v.Len())
+			snapshot := *v
+			req.GetBody = func() (io.ReadCloser, error) {
+				r := snapshot
+				return io.NopCloser(&r), nil
+			}
+		case *strings.Reader:
+			req.ContentLength = int64(v.Len())
+			snapshot := *v
+			req.GetBody = func() (io.ReadCloser, error) {
+				r := snapshot
+				return io.NopCloser(&r), nil
+			}
+		}
+
+		if req.GetBody != nil && req.ContentLength == 0 {
+			req.Body = http.NoBody
+			req.GetBody = func() (io.ReadCloser, error) {
+				return http.NoBody, nil
+			}
+		}
+	}
+
+	return req.WithContext(ctx)
+}
+
+func validRequestMethod(method string) bool {
+	if method == "" {
+		return false
+	}
+
+	for i := 0; i < len(method); i++ {
+		c := method[i]
+		switch {
+		case c >= '0' && c <= '9',
+			c >= 'A' && c <= 'Z',
+			c >= 'a' && c <= 'z':
+			continue
+		}
+
+		switch c {
+		case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+			continue
+		default:
+			return false
+		}
+	}
+
+	return true
 }
 
 func (c *RestClient) executeOnce(req *http.Request, into any) (bool, time.Duration, error) {

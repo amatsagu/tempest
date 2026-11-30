@@ -1,6 +1,8 @@
 package rest
 
 import (
+	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
@@ -221,6 +223,52 @@ func TestInternalPoolFallbacksAndTrace(t *testing.T) {
 
 	if err := sleepContext(t.Context(), 0); err != nil {
 		t.Fatalf("sleepContext(0): %v", err)
+	}
+}
+
+func TestBuildRequestPreservesKnownBodyMetadata(t *testing.T) {
+	client := &RestClient{
+		baseURL:    "https://discord.test/api/v10",
+		baseScheme: "https",
+		baseHost:   "discord.test",
+		basePath:   "/api/v10",
+		authHeader: []string{"Bot token"},
+	}
+
+	body := bytes.NewReader([]byte("payload"))
+	req, err := client.buildRequest(context.Background(), http.MethodPost, "/channels/1/messages", body, ContentTypeJSON, "", nil)
+	if err != nil {
+		t.Fatalf("buildRequest: %v", err)
+	}
+	if req.URL.String() != "https://discord.test/api/v10/channels/1/messages" {
+		t.Fatalf("request URL = %q", req.URL)
+	}
+	if req.ContentLength != int64(len("payload")) || req.GetBody == nil {
+		t.Fatalf("request body metadata = (length %d, GetBody %t)", req.ContentLength, req.GetBody != nil)
+	}
+
+	replay, err := req.GetBody()
+	if err != nil {
+		t.Fatalf("GetBody: %v", err)
+	}
+	got, err := io.ReadAll(replay)
+	closeErr := replay.Close()
+	if err != nil {
+		t.Fatalf("reading replayed body: %v", err)
+	}
+	if closeErr != nil {
+		t.Fatalf("closing replayed body: %v", closeErr)
+	}
+	if string(got) != "payload" {
+		t.Fatalf("replayed body = %q, want %q", got, "payload")
+	}
+
+	emptyReq, err := client.buildRequest(context.Background(), http.MethodPost, "/channels/1/messages", bytes.NewReader(nil), ContentTypeJSON, "", nil)
+	if err != nil {
+		t.Fatalf("buildRequest with empty body: %v", err)
+	}
+	if emptyReq.Body != http.NoBody || emptyReq.ContentLength != 0 {
+		t.Fatalf("empty request body metadata = (%T, %d)", emptyReq.Body, emptyReq.ContentLength)
 	}
 }
 
