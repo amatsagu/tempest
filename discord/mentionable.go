@@ -34,13 +34,17 @@ func (adc *AvatarDecoration) DecorationURL() string {
 		suffix = ".webp?animated=true"
 	}
 
-	var sb strings.Builder
-	sb.Grow(len(base) + len("/avatar-decoration-presets/") + len(adc.AssetHash) + len(suffix))
-	sb.WriteString(base)
-	sb.WriteString("/avatar-decoration-presets/")
-	sb.WriteString(adc.AssetHash)
-	sb.WriteString(suffix)
-	return sb.String()
+	need := len(base) + len("/avatar-decoration-presets/") + len(adc.AssetHash) + len(suffix)
+	var stack [256]byte
+	buf := stack[:0]
+	if need > len(stack) {
+		buf = make([]byte, 0, need)
+	}
+	buf = append(buf, base...)
+	buf = append(buf, "/avatar-decoration-presets/"...)
+	buf = append(buf, adc.AssetHash...)
+	buf = append(buf, suffix...)
+	return string(buf)
 }
 
 func cdnAssetURL(kind string, id Snowflake, hash, staticExt string, allowAnimated bool) string {
@@ -48,26 +52,27 @@ func cdnAssetURL(kind string, id Snowflake, hash, staticExt string, allowAnimate
 		return ""
 	}
 
-	var numBuf [20]byte
-	idBytes := strconv.AppendUint(numBuf[:0], uint64(id), 10)
 	base := DiscordCDNBaseURL()
-
 	suffix := staticExt
 	if allowAnimated && strings.HasPrefix(hash, "a_") {
 		suffix = ".webp?animated=true"
 	}
 
-	var sb strings.Builder
-	sb.Grow(len(base) + 1 + len(kind) + 1 + len(idBytes) + 1 + len(hash) + len(suffix))
-	sb.WriteString(base)
-	sb.WriteByte('/')
-	sb.WriteString(kind)
-	sb.WriteByte('/')
-	sb.Write(idBytes)
-	sb.WriteByte('/')
-	sb.WriteString(hash)
-	sb.WriteString(suffix)
-	return sb.String()
+	need := len(base) + 1 + len(kind) + 1 + 20 + 1 + len(hash) + len(suffix)
+	var stack [256]byte
+	buf := stack[:0]
+	if need > len(stack) {
+		buf = make([]byte, 0, need)
+	}
+	buf = append(buf, base...)
+	buf = append(buf, '/')
+	buf = append(buf, kind...)
+	buf = append(buf, '/')
+	buf = strconv.AppendUint(buf, uint64(id), 10)
+	buf = append(buf, '/')
+	buf = append(buf, hash...)
+	buf = append(buf, suffix...)
+	return string(buf)
 }
 
 func memberCDNURL(guildID GuildID, user *User, kind, hash, missingGuildPanic string) string {
@@ -81,29 +86,29 @@ func memberCDNURL(guildID GuildID, user *User, kind, hash, missingGuildPanic str
 		return ""
 	}
 
-	var gidBuf, uidBuf [20]byte
-	gidBytes := strconv.AppendUint(gidBuf[:0], uint64(guildID.Snowflake), 10)
-	uidBytes := strconv.AppendUint(uidBuf[:0], uint64(user.ID.Snowflake), 10)
 	base := DiscordCDNBaseURL()
-
 	var suffix string
 	if strings.HasPrefix(hash, "a_") {
 		suffix = ".webp?animated=true"
 	}
 
-	var sb strings.Builder
-	sb.Grow(len(base) + len("/guilds/") + len(gidBytes) + len("/users/") + len(uidBytes) + 1 + len(kind) + 1 + len(hash) + len(suffix))
-	sb.WriteString(base)
-	sb.WriteString("/guilds/")
-	sb.Write(gidBytes)
-	sb.WriteString("/users/")
-	sb.Write(uidBytes)
-	sb.WriteByte('/')
-	sb.WriteString(kind)
-	sb.WriteByte('/')
-	sb.WriteString(hash)
-	sb.WriteString(suffix)
-	return sb.String()
+	need := len(base) + len("/guilds/") + 20 + len("/users/") + 20 + 1 + len(kind) + 1 + len(hash) + len(suffix)
+	var stack [256]byte
+	buf := stack[:0]
+	if need > len(stack) {
+		buf = make([]byte, 0, need)
+	}
+	buf = append(buf, base...)
+	buf = append(buf, "/guilds/"...)
+	buf = strconv.AppendUint(buf, uint64(guildID.Snowflake), 10)
+	buf = append(buf, "/users/"...)
+	buf = strconv.AppendUint(buf, uint64(user.ID.Snowflake), 10)
+	buf = append(buf, '/')
+	buf = append(buf, kind...)
+	buf = append(buf, '/')
+	buf = append(buf, hash...)
+	buf = append(buf, suffix...)
+	return string(buf)
 }
 
 // https://docs.discord.com/developers/resources/user#user-object-user-flags
@@ -166,13 +171,17 @@ func (user *User) Mention() string {
 func (user *User) AvatarURL() string {
 	if user.AvatarHash == "" {
 		base := DiscordCDNBaseURL()
-		var sb strings.Builder
-		sb.Grow(len(base) + len("/embed/avatars/0.png"))
-		sb.WriteString(base)
-		sb.WriteString("/embed/avatars/")
-		sb.WriteByte('0' + byte((user.ID.Snowflake>>22)%6))
-		sb.WriteString(".png")
-		return sb.String()
+		need := len(base) + len("/embed/avatars/0.png")
+		var stack [128]byte
+		buf := stack[:0]
+		if need > len(stack) {
+			buf = make([]byte, 0, need)
+		}
+		buf = append(buf, base...)
+		buf = append(buf, "/embed/avatars/"...)
+		buf = append(buf, '0'+byte((user.ID.Snowflake>>22)%6))
+		buf = append(buf, ".png"...)
+		return string(buf)
 	}
 
 	return cdnAssetURL("avatars", user.ID.Snowflake, user.AvatarHash, "", true)

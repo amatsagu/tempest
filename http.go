@@ -255,7 +255,7 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch itxType {
 		case discord.ApplicationCommandInteractionType:
 			itx := new(CommandInteraction)
-			unmarshalErr = json.Unmarshal(rawData, itx)
+			unmarshalErr = itx.UnmarshalJSON(rawData)
 			if unmarshalErr == nil {
 				session := c.acquireSession()
 				itx.Client = c
@@ -266,7 +266,7 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case discord.MessageComponentInteractionType:
 			itx := new(ComponentInteraction)
-			unmarshalErr = json.Unmarshal(rawData, itx)
+			unmarshalErr = itx.UnmarshalJSON(rawData)
 			if unmarshalErr == nil {
 				session := c.acquireSession()
 				itx.Client = c
@@ -277,7 +277,7 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case discord.ModalSubmitInteractionType:
 			itx := new(ModalInteraction)
-			unmarshalErr = json.Unmarshal(rawData, itx)
+			unmarshalErr = itx.UnmarshalJSON(rawData)
 			if unmarshalErr == nil {
 				session := c.acquireSession()
 				itx.Client = c
@@ -306,7 +306,7 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		itx := new(CommandInteraction)
-		if err := json.Unmarshal(rawData, itx); err != nil {
+		if err := itx.UnmarshalJSON(rawData); err != nil {
 			c.workers.releaseInline()
 			if c.trace {
 				c.tracef("Failed to unmarshal autocomplete interaction: %v", err)
