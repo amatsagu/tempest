@@ -227,23 +227,26 @@ func (c *Client) RegisteredModals() iter.Seq[string] {
 // When filter is non-empty, excludeMode=false keeps only listed names and excludeMode=true excludes them.
 func (c *Client) SyncCommands(ctx context.Context, guildIDs []discord.GuildID, filter []string, excludeMode bool) error {
 	commands := c.buildSyncCommands(filter, excludeMode)
+	appID := uint64(c.ApplicationID.Snowflake)
 
 	if len(guildIDs) == 0 {
-		err := c.Rest.Request(ctx, http.MethodPut, "/applications/"+c.ApplicationID.String()+"/commands", commands, nil)
-		if err == nil {
+		err := c.Rest.Request(ctx, http.MethodPut, formatRoute1("/applications/", appID, "/commands"), commands, nil)
+		if err == nil && c.trace {
 			c.tracef("Synced %d command(s) globally with Discord.", len(commands))
 		}
 		return err
 	}
 
 	for _, guildID := range guildIDs {
-		err := c.Rest.Request(ctx, http.MethodPut, "/applications/"+c.ApplicationID.String()+"/guilds/"+guildID.String()+"/commands", commands, nil)
+		err := c.Rest.Request(ctx, http.MethodPut, formatRoute2("/applications/", appID, "/guilds/", uint64(guildID.Snowflake), "/commands"), commands, nil)
 		if err != nil {
 			return err
 		}
 	}
 
-	c.tracef("Synced %d command(s) across %d guild(s) with Discord.", len(commands), len(guildIDs))
+	if c.trace {
+		c.tracef("Synced %d command(s) across %d guild(s) with Discord.", len(commands), len(guildIDs))
+	}
 	return nil
 }
 

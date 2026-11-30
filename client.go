@@ -272,12 +272,14 @@ func (c *Client) Shutdown(ctx context.Context) error {
 
 func (c *Client) SendMessage(ctx context.Context, channelID discord.ChannelID, message discord.Message, files []File) (discord.Message, error) {
 	var res discord.Message
-	err := c.Rest.RequestWithFiles(ctx, http.MethodPost, "/channels/"+channelID.String()+"/messages", message, files, &res)
+	err := c.Rest.RequestWithFiles(ctx, http.MethodPost, formatRoute1("/channels/", uint64(channelID.Snowflake), "/messages"), message, files, &res)
 	if err != nil {
 		return discord.Message{}, err
 	}
 
-	c.tracef("Sent message ID = %d to channel ID = %d.", res.ID, channelID)
+	if c.trace {
+		c.tracef("Sent message ID = %d to channel ID = %d.", res.ID, channelID)
+	}
 	return res, nil
 }
 
@@ -303,8 +305,8 @@ func (c *Client) SendPrivateMessage(ctx context.Context, userID discord.UserID, 
 }
 
 func (c *Client) EditMessage(ctx context.Context, channelID discord.ChannelID, messageID discord.MessageID, content discord.Message) error {
-	err := c.Rest.Request(ctx, http.MethodPatch, "/channels/"+channelID.String()+"/messages/"+messageID.String(), content, nil)
-	if err == nil {
+	err := c.Rest.Request(ctx, http.MethodPatch, formatRoute2("/channels/", uint64(channelID.Snowflake), "/messages/", uint64(messageID.Snowflake), ""), content, nil)
+	if err == nil && c.trace {
 		c.tracef("Edited message ID = %d in channel ID = %d.", messageID, channelID)
 	}
 
@@ -312,8 +314,8 @@ func (c *Client) EditMessage(ctx context.Context, channelID discord.ChannelID, m
 }
 
 func (c *Client) DeleteMessage(ctx context.Context, channelID discord.ChannelID, messageID discord.MessageID) error {
-	err := c.Rest.Request(ctx, http.MethodDelete, "/channels/"+channelID.String()+"/messages/"+messageID.String(), nil, nil)
-	if err == nil {
+	err := c.Rest.Request(ctx, http.MethodDelete, formatRoute2("/channels/", uint64(channelID.Snowflake), "/messages/", uint64(messageID.Snowflake), ""), nil, nil)
+	if err == nil && c.trace {
 		c.tracef("Deleted message ID = %d in channel ID = %d.", messageID, channelID)
 	}
 
@@ -321,8 +323,8 @@ func (c *Client) DeleteMessage(ctx context.Context, channelID discord.ChannelID,
 }
 
 func (c *Client) CrosspostMessage(ctx context.Context, channelID discord.ChannelID, messageID discord.MessageID) error {
-	err := c.Rest.Request(ctx, http.MethodPost, "/channels/"+channelID.String()+"/messages/"+messageID.String()+"/crosspost", nil, nil)
-	if err == nil {
+	err := c.Rest.Request(ctx, http.MethodPost, formatRoute2("/channels/", uint64(channelID.Snowflake), "/messages/", uint64(messageID.Snowflake), "/crosspost"), nil, nil)
+	if err == nil && c.trace {
 		c.tracef("Crossposted message ID = %d in channel ID = %d.", messageID, channelID)
 	}
 
@@ -331,23 +333,25 @@ func (c *Client) CrosspostMessage(ctx context.Context, channelID discord.Channel
 
 func (c *Client) FetchUser(ctx context.Context, id discord.UserID) (discord.User, error) {
 	var res discord.User
-	err := c.Rest.Request(ctx, http.MethodGet, "/users/"+id.String(), nil, &res)
+	err := c.Rest.Request(ctx, http.MethodGet, formatRoute1("/users/", uint64(id.Snowflake), ""), nil, &res)
 	if err != nil {
 		return discord.User{}, err
 	}
 
-	c.tracef("Fetched user %q (ID = %d).", res.GlobalName, res.ID)
+	if c.trace {
+		c.tracef("Fetched user %q (ID = %d).", res.GlobalName, res.ID)
+	}
 	return res, nil
 }
 
 func (c *Client) FetchMember(ctx context.Context, guildID discord.GuildID, memberID discord.UserID) (discord.Member, error) {
 	var res discord.Member
-	err := c.Rest.Request(ctx, http.MethodGet, "/guilds/"+guildID.String()+"/members/"+memberID.String(), nil, &res)
+	err := c.Rest.Request(ctx, http.MethodGet, formatRoute2("/guilds/", uint64(guildID.Snowflake), "/members/", uint64(memberID.Snowflake), ""), nil, &res)
 	if err != nil {
 		return discord.Member{}, err
 	}
 
-	if res.User != nil {
+	if c.trace && res.User != nil {
 		c.tracef("Fetched member %q (ID = %d).", res.User.GlobalName, res.User.ID)
 	}
 
@@ -355,34 +359,47 @@ func (c *Client) FetchMember(ctx context.Context, guildID discord.GuildID, membe
 }
 
 func (c *Client) FetchEntitlementsPage(ctx context.Context, queryFilter string) ([]discord.Entitlement, error) {
-	if queryFilter != "" && queryFilter[0] != '?' {
-		queryFilter = "?" + queryFilter
+	var route string
+	if queryFilter == "" {
+		route = formatRoute1("/applications/", uint64(c.ApplicationID.Snowflake), "/entitlements")
+	} else {
+		var buf [192]byte
+		b := appendRoute1(buf[:0], "/applications/", uint64(c.ApplicationID.Snowflake), "/entitlements")
+		if queryFilter[0] != '?' {
+			b = append(b, '?')
+		}
+		b = append(b, queryFilter...)
+		route = string(b)
 	}
 
 	var res []discord.Entitlement
-	err := c.Rest.Request(ctx, http.MethodGet, "/applications/"+c.ApplicationID.String()+"/entitlements"+queryFilter, nil, &res)
+	err := c.Rest.Request(ctx, http.MethodGet, route, nil, &res)
 	if err != nil {
 		return nil, err
 	}
 
-	c.tracef("Fetched %d entitlement(s).", len(res))
+	if c.trace {
+		c.tracef("Fetched %d entitlement(s).", len(res))
+	}
 	return res, nil
 }
 
 func (c *Client) FetchEntitlement(ctx context.Context, entitlementID discord.EntitlementID) (discord.Entitlement, error) {
 	var res discord.Entitlement
-	err := c.Rest.Request(ctx, http.MethodGet, "/applications/"+c.ApplicationID.String()+"/entitlements/"+entitlementID.String(), nil, &res)
+	err := c.Rest.Request(ctx, http.MethodGet, formatRoute2("/applications/", uint64(c.ApplicationID.Snowflake), "/entitlements/", uint64(entitlementID.Snowflake), ""), nil, &res)
 	if err != nil {
 		return discord.Entitlement{}, err
 	}
 
-	c.tracef("Fetched entitlement ID = %d.", entitlementID)
+	if c.trace {
+		c.tracef("Fetched entitlement ID = %d.", entitlementID)
+	}
 	return res, nil
 }
 
 func (c *Client) ConsumeEntitlement(ctx context.Context, entitlementID discord.EntitlementID) error {
-	err := c.Rest.Request(ctx, http.MethodPost, "/applications/"+c.ApplicationID.String()+"/entitlements/"+entitlementID.String()+"/consume", nil, nil)
-	if err == nil {
+	err := c.Rest.Request(ctx, http.MethodPost, formatRoute2("/applications/", uint64(c.ApplicationID.Snowflake), "/entitlements/", uint64(entitlementID.Snowflake), "/consume"), nil, nil)
+	if err == nil && c.trace {
 		c.tracef("Consumed entitlement ID = %d.", entitlementID)
 	}
 
@@ -390,8 +407,8 @@ func (c *Client) ConsumeEntitlement(ctx context.Context, entitlementID discord.E
 }
 
 func (c *Client) CreateTestEntitlement(ctx context.Context, payload discord.TestEntitlementPayload) error {
-	err := c.Rest.Request(ctx, http.MethodPost, "/applications/"+c.ApplicationID.String()+"/entitlements", payload, nil)
-	if err == nil {
+	err := c.Rest.Request(ctx, http.MethodPost, formatRoute1("/applications/", uint64(c.ApplicationID.Snowflake), "/entitlements"), payload, nil)
+	if err == nil && c.trace {
 		c.tracef("Created test entitlement.")
 	}
 
@@ -399,8 +416,8 @@ func (c *Client) CreateTestEntitlement(ctx context.Context, payload discord.Test
 }
 
 func (c *Client) DeleteTestEntitlement(ctx context.Context, entitlementID discord.EntitlementID) error {
-	err := c.Rest.Request(ctx, http.MethodDelete, "/applications/"+c.ApplicationID.String()+"/entitlements/"+entitlementID.String(), nil, nil)
-	if err == nil {
+	err := c.Rest.Request(ctx, http.MethodDelete, formatRoute2("/applications/", uint64(c.ApplicationID.Snowflake), "/entitlements/", uint64(entitlementID.Snowflake), ""), nil, nil)
+	if err == nil && c.trace {
 		c.tracef("Deleted test entitlement ID = %d.", entitlementID)
 	}
 

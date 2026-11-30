@@ -170,12 +170,8 @@ func (ic *interactionContext) acknowledgeModal(ctx context.Context, modal discor
 	return err
 }
 
-func (ic *interactionContext) webhookBase(itx *discord.Interaction) string {
-	return "/webhooks/" + itx.ApplicationID.String() + "/" + itx.Token
-}
-
 func (ic *interactionContext) editOriginal(ctx context.Context, itx *discord.Interaction, content discord.ResponseMessageData, files []File) error {
-	endpoint := ic.webhookBase(itx) + "/messages/@original"
+	endpoint := formatWebhookRoute(uint64(itx.ApplicationID.Snowflake), itx.Token, "/messages/@original")
 	if len(files) > 0 {
 		return ic.Client.Rest.RequestWithFiles(ctx, http.MethodPatch, endpoint, content, files, nil)
 	}
@@ -184,7 +180,7 @@ func (ic *interactionContext) editOriginal(ctx context.Context, itx *discord.Int
 }
 
 func (ic *interactionContext) deleteOriginal(ctx context.Context, itx *discord.Interaction) error {
-	return ic.Client.Rest.Request(ctx, http.MethodDelete, ic.webhookBase(itx)+"/messages/@original", nil, nil)
+	return ic.Client.Rest.Request(ctx, http.MethodDelete, formatWebhookRoute(uint64(itx.ApplicationID.Snowflake), itx.Token, "/messages/@original"), nil, nil)
 }
 
 func (ic *interactionContext) sendFollowUp(ctx context.Context, itx *discord.Interaction, content discord.ResponseMessageData, ephemeral bool, files []File) (discord.Message, error) {
@@ -192,12 +188,13 @@ func (ic *interactionContext) sendFollowUp(ctx context.Context, itx *discord.Int
 		content.Flags |= discord.EphemeralMessageFlag
 	}
 
+	endpoint := formatWebhookRoute(uint64(itx.ApplicationID.Snowflake), itx.Token, "")
 	var res discord.Message
 	var err error
 	if len(files) > 0 {
-		err = ic.Client.Rest.RequestWithFiles(ctx, http.MethodPost, ic.webhookBase(itx), content, files, &res)
+		err = ic.Client.Rest.RequestWithFiles(ctx, http.MethodPost, endpoint, content, files, &res)
 	} else {
-		err = ic.Client.Rest.Request(ctx, http.MethodPost, ic.webhookBase(itx), content, &res)
+		err = ic.Client.Rest.Request(ctx, http.MethodPost, endpoint, content, &res)
 	}
 	if err != nil {
 		return discord.Message{}, err
@@ -207,11 +204,11 @@ func (ic *interactionContext) sendFollowUp(ctx context.Context, itx *discord.Int
 }
 
 func (ic *interactionContext) editFollowUp(ctx context.Context, itx *discord.Interaction, messageID discord.MessageID, content discord.ResponseMessageData) error {
-	return ic.Client.Rest.Request(ctx, http.MethodPatch, ic.webhookBase(itx)+"/messages/"+messageID.String(), content, nil)
+	return ic.Client.Rest.Request(ctx, http.MethodPatch, formatWebhookMessageRoute(uint64(itx.ApplicationID.Snowflake), itx.Token, uint64(messageID.Snowflake)), content, nil)
 }
 
 func (ic *interactionContext) deleteFollowUp(ctx context.Context, itx *discord.Interaction, messageID discord.MessageID) error {
-	return ic.Client.Rest.Request(ctx, http.MethodDelete, ic.webhookBase(itx)+"/messages/"+messageID.String(), nil, nil)
+	return ic.Client.Rest.Request(ctx, http.MethodDelete, formatWebhookMessageRoute(uint64(itx.ApplicationID.Snowflake), itx.Token, uint64(messageID.Snowflake)), nil, nil)
 }
 
 // --- CommandInteraction response helpers ---
