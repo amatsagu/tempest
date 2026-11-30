@@ -137,19 +137,60 @@ const (
 	BotHTTPInteractionsUserFlag // Bot/App uses only HTTP interactions and is shown in the online member list.
 	_
 	_
-	ActiveDeveloperUserFlag // User has regular discord developer badge
+)
+
+// https://docs.discord.com/developers/resources/user#user-object-user-primary-guild
+type UserPrimaryGuild struct {
+	IdentityEnabled *bool   `json:"identity_enabled,omitzero"`
+	Tag             string  `json:"tag,omitzero"`
+	Badge           string  `json:"badge,omitzero"`
+	IdentityGuildID GuildID `json:"identity_guild_id,omitzero"`
+}
+
+// https://docs.discord.com/developers/resources/user#collectibles-collectible-structure
+type UserCollectibles struct {
+	Nameplate *UserNameplate `json:"nameplate,omitzero"`
+}
+
+// https://docs.discord.com/developers/resources/user#nameplate-nameplate-structure
+type UserNameplate struct {
+	Asset   string           `json:"asset"`
+	Label   string           `json:"label"`
+	Palette NameplatePalette `json:"palette"`
+	SkuID   SkuID            `json:"sku_id"`
+}
+
+// https://docs.discord.com/developers/resources/user#nameplate-nameplate-structure
+type NameplatePalette string
+
+const (
+	CrimsonNameplatePalette   NameplatePalette = "crimson"
+	BerryNameplatePalette     NameplatePalette = "berry"
+	SkyNameplatePalette       NameplatePalette = "sky"
+	TealNameplatePalette      NameplatePalette = "teal"
+	ForestNameplatePalette    NameplatePalette = "forest"
+	BubbleGumNameplatePalette NameplatePalette = "bubble_gum"
+	VioletNameplatePalette    NameplatePalette = "violet"
+	CobaltNameplatePalette    NameplatePalette = "cobalt"
+	CloverNameplatePalette    NameplatePalette = "clover"
+	LemonNameplatePalette     NameplatePalette = "lemon"
+	WhiteNameplatePalette     NameplatePalette = "white"
 )
 
 // https://docs.discord.com/developers/resources/user#user-object
 type User struct {
 	AvatarDecorationData *AvatarDecoration `json:"avatar_decoration_data,omitzero"`
+	Collectibles         *UserCollectibles `json:"collectibles,omitzero"`
+	PrimaryGuild         *UserPrimaryGuild `json:"primary_guild,omitzero"`
 	Username             string            `json:"username"`
 	GlobalName           string            `json:"global_name,omitzero"` // User's display name. Tempest lib will make it equal to user.Username if it was empty.
 	AvatarHash           string            `json:"avatar,omitzero"`      // Hash code used to access user's profile. Call User.AvatarURL to get direct url.
-	BannerHash           string            `json:"banner,omitzero"`      // Hash code used to access user's baner. Call User.BannerURL to get direct url.
+	BannerHash           string            `json:"banner,omitzero"`      // Hash code used to access user's banner. Call User.BannerURL to get the direct URL.
+	Discriminator        string            `json:"discriminator,omitzero"`
 	Locale               string            `json:"locale,omitzero"`
 	ID                   UserID            `json:"id"`
 	PublicFlags          UserFlags         `json:"public_flags,omitzero"` // Public flags on user's account.
+	Flags                UserFlags         `json:"flags,omitzero"`
 	AccentColor          uint32            `json:"accent_color,omitzero"` // User's banner color, encoded as an integer representation of hexadecimal color code.
 	Bot                  bool              `json:"bot,omitzero"`          // Whether it's bot/app account.
 	System               bool              `json:"system,omitzero"`       // Whether user is Discord System Message account.
@@ -213,6 +254,7 @@ const (
 type Member struct {
 	JoinedAt                   time.Time         `json:"joined_at,omitzero"`
 	AvatarDecorationData       *AvatarDecoration `json:"avatar_decoration_data,omitzero"`
+	Collectibles               *UserCollectibles `json:"collectibles,omitzero"`
 	CommunicationDisabledUntil *time.Time        `json:"communication_disabled_until,omitzero"`
 	User                       *User             `json:"user,omitzero"`
 	PremiumSince               *time.Time        `json:"premium_since,omitzero"`
@@ -271,6 +313,7 @@ type Role struct {
 	ID              RoleID          `json:"id"`
 	PermissionFlags PermissionFlags `json:"permissions,string"`
 	Flags           RoleFlags       `json:"flags,omitzero"`
+	Color           uint32          `json:"color,omitzero"` // Deprecated by Discord in favor of Colors.
 	Hoist           bool            `json:"hoist,omitzero"`
 	Position        uint8           `json:"position"`
 	Managed         bool            `json:"managed,omitzero"`

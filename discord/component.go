@@ -131,7 +131,7 @@ type StringSelectComponent struct {
 // https://docs.discord.com/developers/components/reference#string-select-select-option-structure
 type SelectMenuOption struct {
 	Emoji       *Emoji `json:"emoji,omitzero"`       // It may only contain id, name, and animated from regular Emoji struct.
-	Label       string `json:"label"`                // Text label that appears on the option label, max 80 characters.
+	Label       string `json:"label"`                // Text label that appears on the option label, max 100 characters.
 	Value       string `json:"value"`                // Value to return back to app once clicked, max 100 characters.
 	Description string `json:"description,omitzero"` // An additional description of the option, max 100 characters.
 	Default     bool   `json:"default,omitzero"`     // Whether to render this option as selected by default.
@@ -235,16 +235,31 @@ const (
 
 // https://docs.discord.com/developers/components/reference#unfurled-media-item-unfurled-media-item-structure
 type UnfurledMediaItem struct {
-	URL                string                 `json:"url"` // Supports arbitrary urls and attachment://<filename> references
-	ProxyURL           string                 `json:"proxy_url,omitzero"`
-	ContentType        string                 `json:"content_type,omitzero"` // This field is ignored and provided by the API as part of the response
-	Placeholder        string                 `json:"placeholder,omitzero"`
-	AttachmentID       AttachmentID           `json:"attachment_id,omitzero"` // This field is ignored and provided by the API as part of the response
-	Width              uint32                 `json:"width,omitzero"`
-	Height             uint32                 `json:"height,omitzero"`
-	PlaceholderVersion uint32                 `json:"placeholder_version,omitzero"`
-	Flags              UnfurledMediaItemFlags `json:"flags,omitzero"`
+	URL                 string                 `json:"url"` // Supports arbitrary urls and attachment://<filename> references
+	ContentScanMetadata *ContentScanMetadata   `json:"content_scan_metadata,omitzero"`
+	ProxyURL            string                 `json:"proxy_url,omitzero"`
+	ContentType         string                 `json:"content_type,omitzero"` // This field is ignored and provided by the API as part of the response
+	Placeholder         string                 `json:"placeholder,omitzero"`
+	AttachmentID        AttachmentID           `json:"attachment_id,omitzero"` // This field is ignored and provided by the API as part of the response
+	Width               uint32                 `json:"width,omitzero"`
+	Height              uint32                 `json:"height,omitzero"`
+	PlaceholderVersion  uint32                 `json:"placeholder_version,omitzero"`
+	Flags               UnfurledMediaItemFlags `json:"flags,omitzero"`
 }
+
+// https://docs.discord.com/developers/components/reference#unfurled-media-item-content-scan-metadata-structure
+type ContentScanMetadata struct {
+	Flags ContentScanMetadataFlags `json:"flags"`
+}
+
+// https://docs.discord.com/developers/components/reference#unfurled-media-item-content-scan-metadata-flags
+type ContentScanMetadataFlags = BitSet
+
+const (
+	IsExplicitContentScannedFlag ContentScanMetadataFlags = 1 << 0
+	IsGoreContentScannedFlag     ContentScanMetadataFlags = 1 << 1
+	IsSelfHarmContentScannedFlag ContentScanMetadataFlags = 1 << 2
+)
 
 // https://docs.discord.com/developers/components/reference#media-gallery-media-gallery-structure
 type MediaGalleryComponent struct {

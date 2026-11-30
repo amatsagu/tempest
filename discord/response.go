@@ -5,15 +5,15 @@ type ResponseType uint8
 
 const (
 	PongResponseType ResponseType = iota + 1
-	AcknowledgeResponseType
-	ChannelMessageResponseType
+	_
+	_
 	ChannelMessageWithSourceResponseType
 	DeferredChannelMessageWithSourceResponseType
 	DeferredUpdateMessageResponseType // Only valid for component-based and modal submit interactions.
 	UpdateMessageResponseType         // Only valid for component-based and modal submit interactions.
 	AutocompleteResponseType
-	ModalResponseType // Not available for MODAL_SUBMIT and PING interactions.
-	_
+	ModalResponseType           // Not available for MODAL_SUBMIT and PING interactions.
+	PremiumRequiredResponseType // Deprecated by Discord.
 	_
 	LaunchActivityResponseType // Launch the Activity associated with the app. Only available for apps with Activities enabled.
 )

@@ -119,7 +119,7 @@ type InteractionDataResolved struct {
 
 // https://docs.discord.com/developers/interactions/application-commands#application-command-object-application-command-option-choice-structure
 type CommandOptionChoice struct {
-	Value             any                 `json:"value"`                       // string, float64 (double or integer) or bool
+	Value             any                 `json:"value"`                       // string, integer, or double choice value
 	NameLocalizations map[Language]string `json:"name_localizations,omitzero"` // https://docs.discord.com/developers/reference#locales
 	Name              string              `json:"name"`
 }

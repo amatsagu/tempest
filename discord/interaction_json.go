@@ -621,10 +621,58 @@ func (pc *PartialChannel) unmarshalCached(dec *jsontext.Decoder, cache *stringIn
 		switch string(key) {
 		case "name":
 			pc.Name, err = readJSONStringCached(dec, cache)
+		case "member":
+			err = json.UnmarshalDecode(dec, &pc.Member)
+		case "applied_tags":
+			err = json.UnmarshalDecode(dec, &pc.AppliedTags)
 		case "id":
 			err = pc.ID.UnmarshalJSONFrom(dec)
+		case "guild_id":
+			err = pc.GuildID.UnmarshalJSONFrom(dec)
+		case "parent_id":
+			err = pc.ParentID.UnmarshalJSONFrom(dec)
+		case "owner_id":
+			err = pc.OwnerID.UnmarshalJSONFrom(dec)
+		case "last_message_id":
+			err = pc.LastMessageID.UnmarshalJSONFrom(dec)
+		case "last_pin_timestamp":
+			err = json.UnmarshalDecode(dec, &pc.LastPinTimestamp)
+		case "topic":
+			pc.Topic, err = readJSONStringCached(dec, cache)
 		case "permissions":
 			pc.PermissionFlags, err = readStringBitSet(dec)
+		case "app_permissions":
+			pc.AppPermissionFlags, err = readStringBitSet(dec)
+		case "flags":
+			pc.Flags, err = readJSONBitSet(dec)
+		case "position":
+			pc.Position, err = readJSONUint32(dec)
+		case "rate_limit_per_user":
+			pc.RateLimitPerUser, err = readJSONUint32(dec)
+		case "bitrate":
+			pc.Bitrate, err = readJSONUint32(dec)
+		case "user_limit":
+			pc.UserLimit, err = readJSONUint32(dec)
+		case "message_count":
+			pc.MessageCount, err = readJSONUint32(dec)
+		case "member_count":
+			pc.MemberCount, err = readJSONUint32(dec)
+		case "total_message_sent":
+			pc.TotalMessageSent, err = readJSONUint32(dec)
+		case "default_auto_archive_duration":
+			var v uint16
+			v, err = readJSONUint16(dec)
+			pc.DefaultAutoArchiveDuration = v
+		case "video_quality_mode":
+			var v uint8
+			v, err = readJSONUint8(dec)
+			pc.VideoQualityMode = ChannelVideoQualityMode(v)
+		case "rtc_region":
+			pc.RTCRegion, err = readJSONStringCached(dec, cache)
+		case "nsfw":
+			pc.NSFW, err = readJSONBool(dec)
+		case "thread_metadata":
+			err = json.UnmarshalDecode(dec, &pc.ThreadMetadata)
 		case "type":
 			var v uint8
 			v, err = readJSONUint8(dec)

@@ -22,16 +22,19 @@ const (
 //
 // https://docs.discord.com/developers/resources/entitlement#entitlement-object
 type Entitlement struct {
-	StartsAt      *time.Time      `json:"starts_at,omitzero"`
-	EndsAt        *time.Time      `json:"ends_at,omitzero"`
-	ID            EntitlementID   `json:"id"`
-	SkuID         SkuID           `json:"sku_id"`
-	ApplicationID AppID           `json:"application_id"`
-	UserID        UserID          `json:"user_id,omitzero"` // ID of the user that is granted access to the entitlement's sku
-	GuildID       GuildID         `json:"guild_id,omitzero"`
-	Type          EntitlementType `json:"type"`
-	Deleted       bool            `json:"deleted,omitzero"`  // Whether entitlement was deleted
-	Consumed      bool            `json:"consumed,omitzero"` // Whether entitlement was already used
+	StartsAt       *time.Time      `json:"starts_at,omitzero"`
+	EndsAt         *time.Time      `json:"ends_at,omitzero"`
+	SkuID          SkuID           `json:"sku_id"`
+	ApplicationID  AppID           `json:"application_id"`
+	SubscriptionID SubscriptionID  `json:"subscription_id,omitzero"`
+	PromotionID    Snowflake       `json:"promotion_id,omitzero"`
+	UserID         UserID          `json:"user_id,omitzero"`
+	GuildID        GuildID         `json:"guild_id,omitzero"`
+	ID             EntitlementID   `json:"id"`
+	GiftCodeFlags  BitSet          `json:"gift_code_flags,omitzero"`
+	Type           EntitlementType `json:"type"`
+	Deleted        bool            `json:"deleted,omitzero"`
+	Consumed       bool            `json:"consumed,omitzero"`
 }
 
 // https://docs.discord.com/developers/resources/entitlement#create-test-entitlement-json-params

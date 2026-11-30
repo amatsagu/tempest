@@ -30,8 +30,24 @@ func (msg *Message) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			err = json.UnmarshalDecode(dec, &msg.MessageReference)
 		case "interaction_metadata":
 			err = json.UnmarshalDecode(dec, &msg.InteractionMetadata)
+		case "interaction":
+			err = json.UnmarshalDecode(dec, &msg.Interaction)
+		case "message_snapshots":
+			err = json.UnmarshalDecode(dec, &msg.MessageSnapshots)
 		case "poll":
 			err = json.UnmarshalDecode(dec, &msg.Poll)
+		case "role_subscription_data":
+			err = json.UnmarshalDecode(dec, &msg.RoleSubscriptionData)
+		case "shared_client_theme":
+			err = json.UnmarshalDecode(dec, &msg.SharedClientTheme)
+		case "call":
+			err = json.UnmarshalDecode(dec, &msg.Call)
+		case "activity":
+			err = json.UnmarshalDecode(dec, &msg.Activity)
+		case "application":
+			err = json.UnmarshalDecode(dec, &msg.Application)
+		case "thread":
+			err = json.UnmarshalDecode(dec, &msg.Thread)
 		case "member":
 			err = json.UnmarshalDecode(dec, &msg.Member)
 		case "resolved":
@@ -60,6 +76,8 @@ func (msg *Message) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			err = json.UnmarshalDecode(dec, &msg.Embeds)
 		case "sticker_items":
 			err = json.UnmarshalDecode(dec, &msg.StickerItems)
+		case "stickers":
+			err = json.UnmarshalDecode(dec, &msg.Stickers)
 		case "reactions":
 			err = json.UnmarshalDecode(dec, &msg.Reactions)
 		case "components":

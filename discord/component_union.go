@@ -43,7 +43,7 @@ type ModalComponent interface {
 //
 // These are used to control the final look of your custom message/modal.
 //
-// https://docs.discord.com/developers/components/reference#what-is-a-component-layout-components
+// https://docs.discord.com/developers/components/reference#component-object-component-types
 type LayoutComponent interface {
 	AnyComponent
 	_lcmp()
@@ -53,7 +53,7 @@ type LayoutComponent interface {
 // These can be placed inside Action Rows or used as accessories in sections.
 // Use when you need a component that triggers a callback or response.
 //
-// https://docs.discord.com/developers/components/reference#what-is-a-component-interactive-components
+// https://docs.discord.com/developers/components/reference#component-object-component-types
 type InteractiveComponent interface {
 	AnyComponent
 	_icmp()
@@ -62,7 +62,7 @@ type InteractiveComponent interface {
 // ContentComponent represents non-interactive visual components such as text, media, or files.
 // These are used to display static content in sections or containers.
 //
-// https://docs.discord.com/developers/components/reference#what-is-a-component-content-components
+// https://docs.discord.com/developers/components/reference#component-object-component-types
 type ContentComponent interface {
 	AnyComponent
 	_ccmp()

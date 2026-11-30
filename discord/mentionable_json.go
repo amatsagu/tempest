@@ -2,6 +2,7 @@ package discord
 
 import (
 	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"time"
 )
 
@@ -75,6 +76,8 @@ func (u *User) unmarshalCached(dec *jsontext.Decoder, cache *stringInternCache) 
 			err = u.ID.UnmarshalJSONFrom(dec)
 		case "username":
 			u.Username, err = readJSONStringCached(dec, cache)
+		case "discriminator":
+			u.Discriminator, err = readJSONStringCached(dec, cache)
 		case "global_name":
 			u.GlobalName, err = readJSONStringCached(dec, cache)
 		case "avatar":
@@ -96,6 +99,12 @@ func (u *User) unmarshalCached(dec *jsontext.Decoder, cache *stringInternCache) 
 			}
 		case "public_flags":
 			u.PublicFlags, err = readJSONBitSet(dec)
+		case "flags":
+			u.Flags, err = readJSONBitSet(dec)
+		case "collectibles":
+			err = json.UnmarshalDecode(dec, &u.Collectibles)
+		case "primary_guild":
+			err = json.UnmarshalDecode(dec, &u.PrimaryGuild)
 		case "accent_color":
 			u.AccentColor, err = readJSONUint32(dec)
 		case "premium_type":
@@ -178,6 +187,8 @@ func (m *Member) unmarshalCached(dec *jsontext.Decoder, cache *stringInternCache
 					m.AvatarDecorationData = decData
 				}
 			}
+		case "collectibles":
+			err = json.UnmarshalDecode(dec, &m.Collectibles)
 		case "user":
 			if dec.PeekKind() == 'n' {
 				m.User = nil
@@ -283,6 +294,8 @@ func (r *Role) unmarshalCached(dec *jsontext.Decoder, cache *stringInternCache) 
 			r.IconHash, err = readJSONStringCached(dec, cache)
 		case "unicode_emoji":
 			r.UnicodeEmoji, err = readJSONStringCached(dec, cache)
+		case "color":
+			r.Color, err = readJSONUint32(dec)
 		case "permissions":
 			r.PermissionFlags, err = readStringBitSet(dec)
 		case "flags":
@@ -397,11 +410,11 @@ func (rt *RoleTag) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		case "subscription_listing_id":
 			err = rt.SubscriptionListingID.UnmarshalJSONFrom(dec)
 		case "premium_subscriber":
-			rt.PremiumSubscriber, err = readJSONBool(dec)
+			rt.PremiumSubscriber, err = readJSONNullTrue(dec)
 		case "available_for_purchase":
-			rt.AvailableForPurchase, err = readJSONBool(dec)
+			rt.AvailableForPurchase, err = readJSONNullTrue(dec)
 		case "guild_connections":
-			rt.GuildConnections, err = readJSONBool(dec)
+			rt.GuildConnections, err = readJSONNullTrue(dec)
 		default:
 			err = dec.SkipValue()
 		}
@@ -412,4 +425,11 @@ func (rt *RoleTag) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 	_, err = dec.ReadToken()
 	return err
+}
+
+func readJSONNullTrue(dec *jsontext.Decoder) (bool, error) {
+	if dec.PeekKind() == 'n' {
+		return true, dec.SkipValue()
+	}
+	return readJSONBool(dec)
 }

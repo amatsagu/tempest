@@ -14,8 +14,8 @@ const (
 type OptionType uint8
 
 const (
-	SubCommandOptionType      OptionType = iota + 1
-	SubCommandGroupOptionType            // NOT OFFICIALLY SUPPORTED BY LIBRARY
+	SubCommandOptionType OptionType = iota + 1
+	SubCommandGroupOptionType
 	StringOptionType
 	IntegerOptionType
 	BooleanOptionType
@@ -81,19 +81,21 @@ const (
 
 // https://docs.discord.com/developers/interactions/application-commands#application-command-object-application-command-structure
 type Command struct {
-	DescriptionLocalizations map[Language]string          `json:"description_localizations,omitzero"`
+	DMPermission             *bool                        `json:"dm_permission,omitzero"` // Deprecated: use Contexts instead.
 	NameLocalizations        map[Language]string          `json:"name_localizations,omitzero"`
+	DescriptionLocalizations map[Language]string          `json:"description_localizations,omitzero"`
+	DefaultPermission        *bool                        `json:"default_permission,omitzero"` // Deprecated by Discord.
 	Description              string                       `json:"description,omitzero"`
 	Name                     string                       `json:"name"`
 	Options                  []CommandOption              `json:"options,omitzero"`
+	Contexts                 []InteractionContextType     `json:"contexts,omitzero"` // Interaction contexts where the command can be used.
 	IntegrationTypes         []ApplicationIntegrationType `json:"integration_types,omitzero"`
-	Contexts                 []InteractionContextType     `json:"contexts,omitzero"` // Interaction context(s) where the command can be used, only for globally-scoped commands. By default, all interaction context types included for new commands.
 	GuildID                  GuildID                      `json:"guild_id,omitzero"`
-	ID                       CommandID                    `json:"-"`                                          // It's not needed on app side to work.
-	RequiredUserPermissions  PermissionFlags              `json:"default_member_permissions,string,omitzero"` // Bitwise permissions required to use this command (omitted when 0; use AdministratorPermissionFlag to restrict to administrators).
-	Version                  Snowflake                    `json:"version,omitzero"`                           // Autoincrementing version identifier updated during substantial record changes.
+	ID                       CommandID                    `json:"-"`                                          // Server-assigned; not sent when registering commands.
+	RequiredUserPermissions  PermissionFlags              `json:"default_member_permissions,string,omitzero"` // Required user permissions.
+	Version                  Snowflake                    `json:"version,omitzero"`                           // Server-assigned version.
 	ApplicationID            AppID                        `json:"application_id,omitzero"`
-	NSFW                     bool                         `json:"nsfw,omitzero"` // https://docs.discord.com/developers/interactions/application-commands#age-restricted-commands
+	NSFW                     bool                         `json:"nsfw,omitzero"`
 	Handler                  CommandHandlerType           `json:"handler,omitzero"`
 	Type                     CommandType                  `json:"type,omitzero"`
 }
@@ -108,23 +110,8 @@ type CommandOption struct {
 	Name                     string              `json:"name"`
 	Options                  []CommandOption     `json:"options,omitzero"`
 	ChannelTypes             []ChannelType       `json:"channel_types,omitzero"`
-	// A list of max 10 (discord supported) file type extensions that you want this component to accept.
-	//
-	// For example: .png, .jpg, .qt, .mp3, .wav
-	// It also supports 3 groups (by typing "image", "video" or "audio" as type, please do not hardcode these lists as they are subject to change):
-	//
-	// IMAGE_EXTENSIONS = ('.png', '.gif', '.jpg', '.jpeg', '.jfif', '.webp', '.avif')
-	//
-	// VIDEO_EXTENSIONS = ('.mp4', '.mov', '.qt', '.webm')
-	//
-	// AUDIO_EXTENSIONS = ('.mp3', '.m4a', '.wav', '.ogg', '.opus', '.flac')
-	//
-	// We recommend using the provided file groups. if you are specifying only extensions,
-	// you must include .jpg for image uploads, and both .mp4 and .mov for video uploads,
-	// due to mobile schenanigans
-	//
-	// This feature only checks the extension on the filename - it does not actually inspect
-	// the contents of the file. You still need to make sure that the file is valid.
+	// Filters attachment choices by extension or the image, video, and audio groups (up to 10 entries).
+	// See https://docs.discord.com/developers/reference#file-type-filtering.
 	FileTypes    []string              `json:"file_types,omitzero"`
 	Choices      []CommandOptionChoice `json:"choices,omitzero"`
 	MinLength    uint16                `json:"min_length,omitzero"`
