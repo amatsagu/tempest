@@ -5,11 +5,47 @@ package builder
 
 import "github.com/amatsagu/tempest/discord"
 
-// Groups up to 5 buttons or a single select menu inside a message.
+// Groups up to 5 buttons or overflow menus, or a single select menu inside a message.
 func ActionRow(components ...discord.ActionRowChildComponent) discord.ActionRowComponent {
 	return discord.ActionRowComponent{
 		Type:       discord.ActionRowComponentType,
 		Components: components,
+	}
+}
+
+// Builds a message Overflow Menu from its action groups.
+func OverflowMenu(groups ...discord.OverflowMenuGroup) discord.OverflowMenuComponent {
+	return discord.OverflowMenuComponent{
+		Type:   discord.OverflowMenuComponentType,
+		Groups: groups,
+	}
+}
+
+// Builds a group of Menu Action Items for an Overflow Menu.
+func OverflowMenuGroup(label string, items ...discord.MenuActionItemComponent) discord.OverflowMenuGroup {
+	return discord.OverflowMenuGroup{
+		Label:      label,
+		Components: items,
+	}
+}
+
+// Builds an interactive Menu Action Item for an Overflow Menu.
+func MenuActionItem(customID, label string, style discord.MenuActionItemStyle) discord.MenuActionItemComponent {
+	return discord.MenuActionItemComponent{
+		Type:     discord.MenuActionItemComponentType,
+		CustomID: customID,
+		Label:    label,
+		Style:    style,
+	}
+}
+
+// Builds a link Menu Action Item for an Overflow Menu.
+func LinkMenuActionItem(url, label string) discord.MenuActionItemComponent {
+	return discord.MenuActionItemComponent{
+		Type:  discord.MenuActionItemComponentType,
+		Label: label,
+		URL:   url,
+		Style: discord.LinkMenuActionItemStyle,
 	}
 }
 
@@ -113,7 +149,7 @@ func SelectDefaultChannel(id discord.ChannelID) discord.DefaultValueOption {
 	}
 }
 
-// Builds a Components V2 section pairing text blocks with an accessory button or thumbnail.
+// Builds a Components V2 section pairing text blocks with an accessory button, thumbnail, or overflow menu.
 func Section(accessory discord.AccessoryComponent, components ...discord.TextDisplayComponent) discord.SectionComponent {
 	return discord.SectionComponent{
 		Type:       discord.SectionComponentType,

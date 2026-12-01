@@ -91,7 +91,7 @@ type ContainerChildComponent interface {
 
 // ActionRowChildComponent represents components that can be used inside an [ActionRowComponent].
 //
-// Currently valid types: [ButtonComponent], [StringSelectComponent] and [SelectComponent] (user/role/mentionable/channel selects).
+// Currently valid types: [ButtonComponent], [OverflowMenuComponent], [StringSelectComponent] and [SelectComponent] (user/role/mentionable/channel selects).
 //
 // https://docs.discord.com/developers/components/reference#action-row-action-row-child-components
 type ActionRowChildComponent interface {
@@ -102,7 +102,7 @@ type ActionRowChildComponent interface {
 // AccessoryComponent is a special subset of components that can be used as [SectionComponent] accessories.
 // Only one accessory is allowed per section.
 //
-// Currently valid types: [ButtonComponent] & [ThumbnailComponent].
+// Currently valid types: [ButtonComponent], [ThumbnailComponent] and [OverflowMenuComponent].
 //
 // https://docs.discord.com/developers/components/reference#section-section-structure
 type AccessoryComponent interface {
@@ -187,3 +187,11 @@ func (cmp CheckboxGroupComponent) _lblcmp()             {}
 func (cmp CheckboxComponent) _kind() ComponentType { return cmp.Type }
 func (cmp CheckboxComponent) _icmp()               {}
 func (cmp CheckboxComponent) _lblcmp()             {}
+
+func (cmp OverflowMenuComponent) _kind() ComponentType { return cmp.Type }
+func (cmp OverflowMenuComponent) _icmp()               {}
+func (cmp OverflowMenuComponent) _arowcmp()            {}
+func (cmp OverflowMenuComponent) _acmp()               {}
+
+func (cmp MenuActionItemComponent) _kind() ComponentType { return cmp.Type }
+func (cmp MenuActionItemComponent) _icmp()               {}

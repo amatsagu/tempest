@@ -72,6 +72,70 @@ func TestButtonConstructorsMatchRaw(t *testing.T) {
 	}
 }
 
+func TestOverflowMenuConstructorsMatchRaw(t *testing.T) {
+	got := builder.OverflowMenu(
+		builder.OverflowMenuGroup("Manage",
+			builder.MenuActionItem("edit", "Edit", discord.DefaultMenuActionItemStyle),
+			discord.MenuActionItemComponent{
+				Type:        discord.MenuActionItemComponentType,
+				CustomID:    "delete",
+				Label:       "Delete",
+				Description: "Cannot be undone",
+				Style:       discord.DangerMenuActionItemStyle,
+			},
+		),
+		builder.OverflowMenuGroup("",
+			builder.LinkMenuActionItem("https://discord.com/developers/docs", "Docs"),
+		),
+	)
+	want := discord.OverflowMenuComponent{
+		Type: discord.OverflowMenuComponentType,
+		Groups: []discord.OverflowMenuGroup{
+			{
+				Label: "Manage",
+				Components: []discord.MenuActionItemComponent{
+					{
+						Type:     discord.MenuActionItemComponentType,
+						CustomID: "edit",
+						Label:    "Edit",
+						Style:    discord.DefaultMenuActionItemStyle,
+					},
+					{
+						Type:        discord.MenuActionItemComponentType,
+						CustomID:    "delete",
+						Label:       "Delete",
+						Description: "Cannot be undone",
+						Style:       discord.DangerMenuActionItemStyle,
+					},
+				},
+			},
+			{
+				Components: []discord.MenuActionItemComponent{
+					{
+						Type:  discord.MenuActionItemComponentType,
+						Label: "Docs",
+						URL:   "https://discord.com/developers/docs",
+						Style: discord.LinkMenuActionItemStyle,
+					},
+				},
+			},
+		},
+	}
+	assertSameJSON(t, got, want)
+
+	assertSameJSON(t, builder.ActionRow(got), discord.ActionRowComponent{
+		Type:       discord.ActionRowComponentType,
+		Components: []discord.ActionRowChildComponent{got},
+	})
+	assertSameJSON(t, builder.Section(got, builder.TextDisplay("Summary")), discord.SectionComponent{
+		Type:      discord.SectionComponentType,
+		Accessory: got,
+		Components: []discord.TextDisplayComponent{
+			{Type: discord.TextDisplayComponentType, Content: "Summary"},
+		},
+	})
+}
+
 func TestSelectConstructorsMatchRaw(t *testing.T) {
 	tests := []struct {
 		got  any

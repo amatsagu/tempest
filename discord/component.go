@@ -41,6 +41,11 @@ const (
 	CheckboxComponentType                                   // Interactive component for Modals
 )
 
+const (
+	OverflowMenuComponentType   ComponentType = 25
+	MenuActionItemComponentType ComponentType = 26
+)
+
 // https://docs.discord.com/developers/components/reference#text-input-text-input-styles
 type TextInputStyle uint8
 
@@ -70,7 +75,7 @@ const (
 //
 // https://docs.discord.com/developers/components/reference#action-row-action-row-structure
 type ActionRowComponent struct {
-	Components []ActionRowChildComponent `json:"components,omitzero"` // Up to 5 interactive [ButtonComponent]s or a single [SelectComponent]
+	Components []ActionRowChildComponent `json:"components,omitzero"` // Up to 5 buttons or overflow menus, or a single select component.
 	ID         uint32                    `json:"id,omitzero"`
 	Type       ComponentType             `json:"type"` // Always = [ActionRowComponentType] (1)
 }
@@ -197,7 +202,7 @@ type DefaultValueOption struct {
 //
 // https://docs.discord.com/developers/components/reference#section-section-structure
 type SectionComponent struct {
-	Accessory  AccessoryComponent     `json:"accessory,omitzero"`  // A component contextually associated to the section's content.
+	Accessory  AccessoryComponent     `json:"accessory,omitzero"`  // Button, thumbnail, or overflow menu associated with the section's content.
 	Components []TextDisplayComponent `json:"components,omitzero"` // 1-3 text display components representing the section's text content.
 	ID         uint32                 `json:"id,omitzero"`
 	Type       ComponentType          `json:"type"` // Always = [SectionComponentType] (9)
@@ -426,3 +431,47 @@ type CheckboxComponent struct {
 	Default  bool          `json:"default,omitzero"` // Whether to render this option as selected by default.
 	Value    bool          `json:"value,omitzero"`   // The state of the checkbox (true if checked, false if unchecked). Populated on modal submission.
 }
+
+// OverflowMenuComponent groups Menu Action Items behind a menu control.
+// It can be placed in an Action Row or a Section accessory.
+//
+// Preview API definition: https://github.com/Lulalaby/discord-api-docs/commit/ab177209b753833aea43ce32149be978e9bc7652
+type OverflowMenuComponent struct {
+	Groups []OverflowMenuGroup `json:"groups"` // Up to 8 groups.
+	ID     uint32              `json:"id,omitzero"`
+	Type   ComponentType       `json:"type"`
+}
+
+// OverflowMenuGroup groups menu actions under an optional label.
+//
+// Preview API definition: https://github.com/Lulalaby/discord-api-docs/commit/ab177209b753833aea43ce32149be978e9bc7652
+type OverflowMenuGroup struct {
+	Label      string                    `json:"label,omitzero"` // Optional group label; max 80 characters.
+	Components []MenuActionItemComponent `json:"components"`     // Up to 8 menu action items.
+}
+
+// MenuActionItemComponent is an action inside an Overflow Menu.
+//
+// Preview API definition: https://github.com/Lulalaby/discord-api-docs/commit/ab177209b753833aea43ce32149be978e9bc7652
+type MenuActionItemComponent struct {
+	Emoji       *Emoji              `json:"emoji,omitzero"`       // Partial emoji shown beside the action.
+	CustomID    string              `json:"custom_id,omitzero"`   // Required for DEFAULT and DANGER styles.
+	Label       string              `json:"label"`                // Display label; max 80 characters.
+	Description string              `json:"description,omitzero"` // Optional secondary text; max 100 characters.
+	URL         string              `json:"url,omitzero"`         // Required for LINK style.
+	ID          uint32              `json:"id,omitzero"`
+	Type        ComponentType       `json:"type"`
+	Style       MenuActionItemStyle `json:"style"`
+	Disabled    bool                `json:"disabled,omitzero"`
+}
+
+// MenuActionItemStyle determines whether an item dispatches an interaction or opens a link.
+//
+// Preview API definition: https://github.com/Lulalaby/discord-api-docs/commit/ab177209b753833aea43ce32149be978e9bc7652
+type MenuActionItemStyle uint8
+
+const (
+	DefaultMenuActionItemStyle MenuActionItemStyle = iota + 1
+	DangerMenuActionItemStyle
+	LinkMenuActionItemStyle
+)

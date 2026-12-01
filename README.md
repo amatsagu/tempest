@@ -61,7 +61,7 @@ It was created as a better alternative to [discord-interactions-go](https://gith
     - [x] Bitfields (flags, permissions, etc.)
     - [x] [Components + Message Components v2](https://docs.discord.com/developers/components/overview) with full type safety
     <details>
-      <summary>Supports all currently available component types</summary>
+      <summary>Supports all currently available component types and upcoming Overflow Menu components</summary>
 
       - [x] Action Row (1)
       - [x] Button (2)
@@ -83,6 +83,8 @@ It was created as a better alternative to [discord-interactions-go](https://gith
       - [x] Radio Group (21)
       - [x] Checkbox Group (22)
       - [x] Checkbox (23)
+      - [x] Overflow Menu (25, upcoming)
+      - [x] Menu Action Item (26, upcoming)
 
     </details>
 - [x] REST client and all API structs exposed in `discord` package, allowing users to easily extend library capabilities if needed

@@ -119,6 +119,18 @@ func UnmarshalComponent(data []byte) (AnyComponent, error) {
 			return nil, err
 		}
 		return cmp, nil
+	case OverflowMenuComponentType:
+		var cmp OverflowMenuComponent
+		if err := json.Unmarshal(data, &cmp); err != nil {
+			return nil, err
+		}
+		return cmp, nil
+	case MenuActionItemComponentType:
+		var cmp MenuActionItemComponent
+		if err := json.Unmarshal(data, &cmp); err != nil {
+			return nil, err
+		}
+		return cmp, nil
 	}
 
 	return nil, fmt.Errorf("unknown component type: %d", compType)
