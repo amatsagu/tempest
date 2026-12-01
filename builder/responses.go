@@ -55,6 +55,11 @@ func EphemeralMessage(content string) discord.ResponseMessage {
 	return MessageResponse(content, discord.EphemeralMessageFlag)
 }
 
+// Builds an ephemeral interaction reply with components.
+func EphemeralMessageWithComponents(content string, components ...discord.MessageComponent) discord.ResponseMessage {
+	return MessageResponse(content, discord.EphemeralMessageFlag, components...)
+}
+
 // Builds an interaction response that edits the source component's message.
 func UpdateMessageResponse(content string, flags discord.MessageFlags, components ...discord.MessageComponent) discord.ResponseMessage {
 	return messageResponse(discord.UpdateMessageResponseType, content, flags, components)

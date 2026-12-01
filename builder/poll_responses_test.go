@@ -134,6 +134,32 @@ func TestResponseBuildersMatchRaw(t *testing.T) {
 			},
 		},
 		{
+			name: "ephemeral message with components",
+			got: builder.EphemeralMessageWithComponents("Only you can see this.",
+				builder.ActionRow(builder.Button("dismiss", "Dismiss", discord.SecondaryButtonStyle)),
+			),
+			want: discord.ResponseMessage{
+				Type: discord.ChannelMessageWithSourceResponseType,
+				Data: &discord.ResponseMessageData{
+					Content: "Only you can see this.",
+					Flags:   discord.EphemeralMessageFlag,
+					Components: []discord.MessageComponent{
+						discord.ActionRowComponent{
+							Type: discord.ActionRowComponentType,
+							Components: []discord.ActionRowChildComponent{
+								discord.ButtonComponent{
+									Type:     discord.ButtonComponentType,
+									Style:    discord.SecondaryButtonStyle,
+									Label:    "Dismiss",
+									CustomID: "dismiss",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
 			name: "update message response",
 			got:  builder.UpdateMessageResponse("Updated", 0),
 			want: discord.ResponseMessage{
