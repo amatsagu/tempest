@@ -5,7 +5,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 // In-memory guild tag store, reset on restart.

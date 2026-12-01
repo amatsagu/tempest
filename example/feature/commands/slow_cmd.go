@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/amatsagu/tempest"
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 type slowCommand struct{}

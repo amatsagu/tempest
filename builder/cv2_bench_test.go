@@ -4,8 +4,8 @@ import (
 	"encoding/json/v2"
 	"testing"
 
-	"github.com/amatsagu/tempest/builder"
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2/builder"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 func buildSimpleCV2Builder() discord.ResponseMessage {

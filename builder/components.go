@@ -3,7 +3,7 @@
 // encode identically to handwritten struct literals.
 package builder
 
-import "github.com/amatsagu/tempest/discord"
+import "github.com/amatsagu/tempest/v2/discord"
 
 // Groups up to 5 buttons or overflow menus, or a single select menu inside a message.
 func ActionRow(components ...discord.ActionRowChildComponent) discord.ActionRowComponent {

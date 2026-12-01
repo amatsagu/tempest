@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amatsagu/tempest/discord"
-	"github.com/amatsagu/tempest/rest"
+	"github.com/amatsagu/tempest/v2/discord"
+	"github.com/amatsagu/tempest/v2/rest"
 )
 
 func TestNewClientConfigAndPanics(t *testing.T) {

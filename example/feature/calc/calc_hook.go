@@ -3,8 +3,8 @@ package calc
 import (
 	"fmt"
 
-	"github.com/amatsagu/tempest/builder"
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2/builder"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 const (

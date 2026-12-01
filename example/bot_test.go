@@ -15,20 +15,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amatsagu/tempest"
-	"github.com/amatsagu/tempest/discord"
-	"github.com/amatsagu/tempest/rest"
+	"github.com/amatsagu/tempest/v2"
+	"github.com/amatsagu/tempest/v2/discord"
+	"github.com/amatsagu/tempest/v2/rest"
 
-	"github.com/amatsagu/tempest-example/feature/calc"
-	"github.com/amatsagu/tempest-example/feature/commands"
-	"github.com/amatsagu/tempest-example/feature/components"
-	"github.com/amatsagu/tempest-example/feature/contextmenu"
-	"github.com/amatsagu/tempest-example/feature/image"
-	"github.com/amatsagu/tempest-example/feature/patterns"
-	"github.com/amatsagu/tempest-example/feature/premium"
-	"github.com/amatsagu/tempest-example/feature/showcase"
-	"github.com/amatsagu/tempest-example/feature/stats"
-	"github.com/amatsagu/tempest-example/feature/tags"
+	"github.com/amatsagu/tempest/v2-example/feature/calc"
+	"github.com/amatsagu/tempest/v2-example/feature/commands"
+	"github.com/amatsagu/tempest/v2-example/feature/components"
+	"github.com/amatsagu/tempest/v2-example/feature/contextmenu"
+	"github.com/amatsagu/tempest/v2-example/feature/image"
+	"github.com/amatsagu/tempest/v2-example/feature/patterns"
+	"github.com/amatsagu/tempest/v2-example/feature/premium"
+	"github.com/amatsagu/tempest/v2-example/feature/showcase"
+	"github.com/amatsagu/tempest/v2-example/feature/stats"
+	"github.com/amatsagu/tempest/v2-example/feature/tags"
 )
 
 func signedWebhookReq(t *testing.T, priv ed25519.PrivateKey, body string) *http.Request {

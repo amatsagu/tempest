@@ -17,8 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/amatsagu/tempest/discord"
-	"github.com/amatsagu/tempest/rest"
+	"github.com/amatsagu/tempest/v2/discord"
+	"github.com/amatsagu/tempest/v2/rest"
 )
 
 const (
@@ -41,7 +41,7 @@ var (
 	ErrAlreadyDeferred        = errors.New("tempest: interaction has already been responded to or deferred")
 )
 
-// Re-exported REST types so callers importing only github.com/amatsagu/tempest
+// Re-exported REST types so callers importing only github.com/amatsagu/tempest/v2
 // can configure REST, uploads, and rate limits cleanly.
 type (
 	Rest              = rest.RestClient

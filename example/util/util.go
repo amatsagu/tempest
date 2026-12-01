@@ -1,8 +1,8 @@
 package util
 
 import (
-	"github.com/amatsagu/tempest"
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 func StringOption(itx *tempest.CommandInteraction, name string) (string, bool) {

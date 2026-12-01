@@ -1,6 +1,6 @@
 package builder
 
-import "github.com/amatsagu/tempest/discord"
+import "github.com/amatsagu/tempest/v2/discord"
 
 // Builds a poll ready to send. durationHours specifies how long the poll remains open (up to 32 days).
 func Poll(question string, durationHours uint16, answers ...discord.PollAnswer) discord.Poll {

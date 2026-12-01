@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amatsagu/tempest/rest"
+	"github.com/amatsagu/tempest/v2/rest"
 )
 
 var soakDuration = flag.Duration("soak", 0, "duration for TestLongTerm15kRPSSoak (e.g. 5m)")

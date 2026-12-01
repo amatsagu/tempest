@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 const (

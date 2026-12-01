@@ -11,7 +11,7 @@
 </h4>
 
 <h4 align="center">
-    <a href="https://pkg.go.dev/github.com/amatsagu/tempest">
+    <a href="https://pkg.go.dev/github.com/amatsagu/tempest/v2">
         <img src="https://pkg.go.dev/badge/github.com/amatsagu/tempest.svg" alt="Go Reference">
     </a>
     <a href="https://golang.org/doc/devel/release.html">
@@ -31,8 +31,7 @@
     </a>
 </h4>
 
-**Project: Tempest** is a modern, minimal [Discord](https://discord.com) library for building Discord Apps, written in [Go](https://golang.org/). It aims to be extremely fast, stay very close to the Discord API, and include little to no caching - making it an excellent choice for small VPS or serverless architecture.
-In real-world projects using this library, your bottlenecks will almost always be from your database or network bandwidth, not the app or bot itself.
+**Project: Tempest** is a modern, minimal [Discord](https://discord.com) library for building Discord Apps, written in [Go](https://golang.org/). It focuses exclusively on HTTP interactions and REST—there is no Gateway or sharding client—and stays close to the Discord API while using little to no caching. This makes it a good fit for small VPS and serverless deployments.
 
 It was created as a better alternative to [discord-interactions-go](https://github.com/bsdlp/discord-interactions-go), which is too low-level and outdated.
 
@@ -40,28 +39,33 @@ It was created as a better alternative to [discord-interactions-go](https://gith
 
 - [x] Secure HTTPS-based communication with Discord's API using `crypto/ed25519`
 - [x] Automatic dispatching of:
-    - [x] Application commands
-    - [x] Message components (buttons, select menu, text input)
+    - [x] Slash commands, context menu commands, and subcommands
+    - [x] Message component interactions (buttons, select menus, and preview Overflow Menu actions)
     - [x] Autocomplete interactions
-    - [x] Modal interactions
-- [x] Built-in basic rate limit management that respects Discord’s HTTP limits
-- [x] Full file upload support (message attachments) as stream (over x4 times faster than regular multipart creation)
-- [x] Lightweight, fast command manager for auto handling slash commands, their auto complete and subcommands
-- [x] Performance focused approach:
-    - Structs only contain fields usable without a Gateway session
-    - Essentially no caching for very low resource usage & easier hosting
-- [x] Built-in helpers for component & modal interaction flow:
-  - [Supports buttons, select menus, text inputs, and modals](https://pkg.go.dev/github.com/amatsagu/tempest#Client.AwaitComponent)
-  - Includes timeout support and flexible interaction flows
-  - Works with both [static](https://pkg.go.dev/github.com/amatsagu/tempest#Client.RegisterComponent) and [dynamic](https://pkg.go.dev/github.com/amatsagu/tempest#Client.AwaitModal) handlers
+    - [x] Modal submissions
+- [x] Built-in rate-limit-aware REST client with global and per-route limits, retries, and HTTP/2 support
+- [x] Reader-based multipart file uploads for messages and custom REST requests, with a configurable per-file size limit
+- [x] Lightweight command manager for registering and syncing commands, handling autocomplete, and dispatching subcommands
+- [x] Command and interaction lifecycle controls:
+    - [x] Pre-, post-, and error hooks
+    - [x] User and bot permission checks for commands
+    - [x] Per-command and default timeouts
+    - [x] Bounded concurrent handler workers and graceful shutdown
+- [x] Performance-focused approach:
+    - API models omit fields only used with a Gateway session
+    - Low-allocation JSON and HTTP hot paths
+- [x] Pattern-based component and modal handler registration using exact custom IDs or `{name}` wildcards
+- [x] `builder` helpers for messages, components, modals, interaction responses, and polls
 - [x] Support for:
     - [x] Simple messages
     - [x] Embeds
+    - [x] Attachments and file uploads
+    - [x] Polls
     - [x] Modals
     - [x] Bitfields (flags, permissions, etc.)
-    - [x] [Components + Message Components v2](https://docs.discord.com/developers/components/overview) with full type safety
+    - [x] [Components and Message Components V2](https://docs.discord.com/developers/components/overview) with typed component unions
     <details>
-      <summary>Supports all currently available component types and upcoming Overflow Menu components</summary>
+      <summary>Supported component types</summary>
 
       - [x] Action Row (1)
       - [x] Button (2)
@@ -83,21 +87,20 @@ It was created as a better alternative to [discord-interactions-go](https://gith
       - [x] Radio Group (21)
       - [x] Checkbox Group (22)
       - [x] Checkbox (23)
-      - [x] Overflow Menu (25, upcoming)
-      - [x] Menu Action Item (26, upcoming)
+      - [x] Overflow Menu (25)
+      - [x] Menu Action Item (26)
 
     </details>
-- [x] REST client and all API structs exposed in `discord` package, allowing users to easily extend library capabilities if needed
-- [x] **__Basic__** support for Discord Monetization API *(enough to get started)*
+- [x] **Basic** support for Discord monetization models and test entitlements
 
 ### Getting started
-1. Install with: `go get -u github.com/amatsagu/tempest`
-2. (Optional) Check the [examples folder](./example) for information on how to set up your bot.
-3. Write your code and run it!
+1. Install the latest stable release with: `go get github.com/amatsagu/tempest/v2@latest`
+2. (Optional) Check the [examples folder](./example) for a complete HTTP interaction bot.
+3. Configure your app's Interactions Endpoint URL and public key in the Discord Developer Portal, then run it behind HTTPS.
 
 ## Troubleshooting
 For help or feature requests, feel free to open an issue on GitHub. \
-You can also contact me on [discord](https://discord.com/users/390394829789593601).
+You can also contact me on my [discord server](https://discord.gg/va5e9By2e7).
 
 ## Contributing
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines on how to contribute to this project.

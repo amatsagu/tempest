@@ -3,9 +3,9 @@ package components
 import (
 	"context"
 
-	"github.com/amatsagu/tempest"
-	"github.com/amatsagu/tempest/builder"
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2"
+	"github.com/amatsagu/tempest/v2/builder"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 func (c *panelCommand) handleOpenForm(ctx context.Context, itx *tempest.ComponentInteraction) error {

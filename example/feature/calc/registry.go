@@ -3,7 +3,7 @@ package calc
 import (
 	"fmt"
 
-	"github.com/amatsagu/tempest"
+	"github.com/amatsagu/tempest/v2"
 )
 
 func Register(client *tempest.Client) ([]tempest.Command, error) {

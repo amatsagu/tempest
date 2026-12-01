@@ -1,6 +1,6 @@
 package builder
 
-import "github.com/amatsagu/tempest/discord"
+import "github.com/amatsagu/tempest/v2/discord"
 
 // Builds a Ping ACK interaction response.
 func PongResponse() discord.ResponseMessage {

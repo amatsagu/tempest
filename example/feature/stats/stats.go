@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/amatsagu/tempest"
+	"github.com/amatsagu/tempest/v2"
 )
 
 // Tracks interaction lifecycle counts across all Pre, Post, and Error hooks.

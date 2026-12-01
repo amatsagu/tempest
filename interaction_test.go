@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 func testBotToken(id string) string {

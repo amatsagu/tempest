@@ -1,6 +1,6 @@
 package tempest
 
-import "github.com/amatsagu/tempest/discord"
+import "github.com/amatsagu/tempest/v2/discord"
 
 // Recursively scans components for the first interactive component satisfying filter.
 func FindInteractiveComponent[CC discord.AnyComponent, T discord.InteractiveComponent](components []CC, filter func(T) bool) (component T, found bool) {

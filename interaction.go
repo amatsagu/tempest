@@ -1,6 +1,6 @@
 package tempest
 
-import "github.com/amatsagu/tempest/discord"
+import "github.com/amatsagu/tempest/v2/discord"
 
 type interactionContext struct {
 	Client      *Client                              `json:"-"`

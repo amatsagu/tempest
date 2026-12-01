@@ -11,8 +11,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/amatsagu/tempest"
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 const maxImageBytes = 8 << 20 // 8 MiB

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/amatsagu/tempest"
+	"github.com/amatsagu/tempest/v2"
 )
 
 const (

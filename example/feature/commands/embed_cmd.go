@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/amatsagu/tempest"
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2"
+	"github.com/amatsagu/tempest/v2/discord"
 
-	"github.com/amatsagu/tempest-example/util"
+	"github.com/amatsagu/tempest/v2-example/util"
 )
 
 type embedCommand struct{}

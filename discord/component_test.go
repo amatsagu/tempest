@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 func TestComponentRequiredSerialization(t *testing.T) {

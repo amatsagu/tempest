@@ -3,8 +3,8 @@ package premium
 import (
 	"fmt"
 
-	"github.com/amatsagu/tempest"
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 func Register(client *tempest.Client) ([]tempest.Command, error) {

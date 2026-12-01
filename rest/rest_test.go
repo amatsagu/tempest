@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amatsagu/tempest/rest"
+	"github.com/amatsagu/tempest/v2/rest"
 )
 
 func testToken(id string) string {

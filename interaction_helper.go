@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/amatsagu/tempest/discord"
+	"github.com/amatsagu/tempest/v2/discord"
 )
 
 var errNoHTTPSession = errors.New("tempest: interaction has no active HTTP session")

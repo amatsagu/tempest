@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/amatsagu/tempest/rest"
+	"github.com/amatsagu/tempest/v2/rest"
 )
 
 type noopRoundTripper struct{}
