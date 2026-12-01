@@ -31,7 +31,7 @@
     </a>
 </h4>
 
-**Project: Tempest** is a modern, minimal [Discord](https://discord.com) library for building Discord Apps, written in [Go](https://golang.org/). It focuses exclusively on HTTP interactions and REST—there is no Gateway or sharding client—and stays close to the Discord API while using little to no caching. This makes it a good fit for small VPS and serverless deployments.
+**Project: Tempest** is a modern, minimal [Discord](https://discord.com) library for building Discord Apps, written in [Go](https://golang.org/). It aims to be extremely fast, stay very close to the Discord API, and include little to no caching - making it an excellent choice for small VPS or serverless architecture.
 
 It was created as a better alternative to [discord-interactions-go](https://github.com/bsdlp/discord-interactions-go), which is too low-level and outdated.
 
@@ -40,7 +40,7 @@ It was created as a better alternative to [discord-interactions-go](https://gith
 - [x] Secure HTTPS-based communication with Discord's API using `crypto/ed25519`
 - [x] Automatic dispatching of:
     - [x] Slash commands, context menu commands, and subcommands
-    - [x] Message component interactions (buttons, select menus, and preview Overflow Menu actions)
+    - [x] Message component interactions (buttons, select menus, overflow menu actions)
     - [x] Autocomplete interactions
     - [x] Modal submissions
 - [x] Built-in rate-limit-aware REST client with global and per-route limits, retries, and HTTP/2 support
@@ -55,7 +55,7 @@ It was created as a better alternative to [discord-interactions-go](https://gith
     - API models omit fields only used with a Gateway session
     - Low-allocation JSON and HTTP hot paths
 - [x] Pattern-based component and modal handler registration using exact custom IDs or `{name}` wildcards
-- [x] `builder` helpers for messages, components, modals, interaction responses, and polls
+- [x] `builder` helpers for components, modals, interaction responses, and polls
 - [x] Support for:
     - [x] Simple messages
     - [x] Embeds
@@ -91,7 +91,7 @@ It was created as a better alternative to [discord-interactions-go](https://gith
       - [x] Menu Action Item (26)
 
     </details>
-- [x] **Basic** support for Discord monetization models and test entitlements
+- [x] Support for Discord monetization models and test entitlements
 
 ### Getting started
 1. Install the latest stable release with: `go get github.com/amatsagu/tempest/v2@latest`
