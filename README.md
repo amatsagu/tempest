@@ -93,6 +93,11 @@ It was created as a better alternative to [discord-interactions-go](https://gith
     </details>
 - [x] Support for Discord monetization models and test entitlements
 
+### HTTP vs Gateway
+**TL;DR**: you probably should be using libraries like [DiscordGo](https://github.com/bwmarrin/discordgo) unless you know why you're here.
+
+There are two ways for bots to receive events from Discord. Most API wrappers such as **DiscordGo** use a WebSocket connection called a "gateway" to receive events, but **Tempest** receives interaction events over HTTPS\*. Using http hooks lets you scale code more easily & reduce resource usage at the cost of limiting the number of Gateway events you can use. You can easily create bots for roles, minigames, custom messages or admin utils but it'll be very difficult / impossible to create music or moderation bots.
+
 ### Getting started
 1. Install the latest stable release with: `go get github.com/amatsagu/tempest/v2@latest`
 2. (Optional) Check the [examples folder](./example) for a complete HTTP interaction bot.
