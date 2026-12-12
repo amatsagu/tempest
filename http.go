@@ -793,7 +793,11 @@ func (c *Client) verifyRequest(r *http.Request, key ed25519.PublicKey, maxSize i
 		return nil, nil, false
 	}
 
-	if ed25519.Verify(key, buf.Bytes(), sig[:]) {
+	verify := c.verifySignature
+	if verify == nil {
+		verify = ed25519.Verify
+	}
+	if verify(key, buf.Bytes(), sig[:]) {
 		return buf.Bytes()[len(timestamp):], buf, true
 	}
 

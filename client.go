@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	voi "github.com/oasisprotocol/curve25519-voi/primitives/ed25519"
+
 	"github.com/amatsagu/tempest/v2/discord"
 	"github.com/amatsagu/tempest/v2/rest"
 )
@@ -93,6 +95,12 @@ type ClientConfig struct {
 	DefaultCommandTimeout      time.Duration                    // Default timeout for command handlers when Command.Timeout <= 0 (<= 0 disables).
 	MaxConcurrentHandlers      int                              // Bounded worker pool cap (<= 0 uses max(GOMAXPROCS*64, 512)).
 	Trace                      bool                             // Enables verbose diagnostic tracing.
+	// Uses curve25519-voi instead of crypto/ed25519 to verify interaction
+	// signatures (~1.7x faster after public-key precomputation). The fast path
+	// is configured with VerifyOptionsStdLib, so it accepts exactly what the
+	// standard library accepts. It is third-party pure-Go code and not FIPS 140
+	// validated; leave disabled when that matters.
+	FastSignatureVerification bool
 }
 
 // Core HTTP Discord interactions client. Implements [http.Handler].
@@ -111,6 +119,7 @@ type Client struct {
 	readerPool            *sync.Pool
 	bufferPool            *sync.Pool
 	PublicKey             ed25519.PublicKey
+	verifySignature       func(publicKey ed25519.PublicKey, message, signature []byte) bool
 	defaultContexts       []discord.InteractionContextType
 	wg                    sync.WaitGroup
 	cmdMu                 sync.RWMutex
@@ -135,6 +144,18 @@ func NewClient(cfg ClientConfig) *Client {
 
 	if len(publicKey) != ed25519.PublicKeySize {
 		panic("discord public key must be exactly 32 bytes")
+	}
+
+	verifySignature := ed25519.Verify
+	if cfg.FastSignatureVerification {
+		expandedKey, err := voi.NewExpandedPublicKey(voi.PublicKey(publicKey))
+		if err != nil {
+			panic("failed to precompute discord public key: " + err.Error())
+		}
+		verifyOpts := &voi.Options{Verify: voi.VerifyOptionsStdLib}
+		verifySignature = func(_ ed25519.PublicKey, message, signature []byte) bool {
+			return voi.VerifyExpandedWithOptions(expandedKey, message, signature, verifyOpts)
+		}
 	}
 
 	contexts := []discord.InteractionContextType{discord.GuildContextType}
@@ -194,6 +215,7 @@ func NewClient(cfg ClientConfig) *Client {
 		cancel:                cancel,
 		Rest:                  restClient,
 		PublicKey:             ed25519.PublicKey(publicKey),
+		verifySignature:       verifySignature,
 		ApplicationID:         discord.AppID{Snowflake: discord.Snowflake(botUserID)},
 		defaultContexts:       contexts,
 		hooks:                 cfg.Hooks,
