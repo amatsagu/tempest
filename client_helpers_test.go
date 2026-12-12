@@ -628,4 +628,26 @@ func TestConcurrencyBackpressureAndRemainingResponses(t *testing.T) {
 	if ti, ok := FindInteractiveComponent(modalComponents, func(in discord.TextInputComponent) bool { return in.CustomID == "lbl-in" }); !ok || ti.CustomID != "lbl-in" {
 		t.Fatalf("expected lbl-in, got (%+v, %t)", ti, ok)
 	}
+
+	collapsibleComponents := []discord.MessageComponent{
+		discord.CollapsibleComponent{
+			Type: discord.CollapsibleComponentType,
+			Items: []discord.CollapsibleItem{
+				{
+					Label: "Actions",
+					Components: []discord.CollapsibleChildComponent{
+						discord.ActionRowComponent{
+							Type: discord.ActionRowComponentType,
+							Components: []discord.ActionRowChildComponent{
+								discord.ButtonComponent{Type: discord.ButtonComponentType, CustomID: "col-btn"},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	if btn, ok := FindInteractiveComponent(collapsibleComponents, func(b discord.ButtonComponent) bool { return b.CustomID == "col-btn" }); !ok || btn.CustomID != "col-btn" {
+		t.Fatalf("expected col-btn, got (%+v, %t)", btn, ok)
+	}
 }

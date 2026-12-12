@@ -28,6 +28,12 @@ func FindInteractiveComponent[CC discord.AnyComponent, T discord.InteractiveComp
 			if found, ok := FindInteractiveComponent(c.Components, filter); ok {
 				return found, true
 			}
+		case discord.CollapsibleComponent:
+			for _, item := range c.Items {
+				if found, ok := FindInteractiveComponent(item.Components, filter); ok {
+					return found, true
+				}
+			}
 		case discord.LabelComponent:
 			if casted, ok := c.Component.(T); ok && filter(casted) {
 				return casted, true
