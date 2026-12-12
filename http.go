@@ -218,7 +218,10 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	defer c.releaseBuffer(buf)
+	// The buffer backs rawData only until the interaction is parsed. Release it
+	// before waiting on the handler/ack so pooled buffers are not held for the
+	// whole handler lifetime; the closure sees the cleared variable.
+	defer func() { c.releaseBuffer(buf) }()
 
 	itxType, err := peekInteractionType(rawData)
 	if err != nil {
@@ -296,6 +299,9 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		c.releaseBuffer(buf)
+		buf = nil
+
 		slot.ch <- task
 		c.awaitResponse(reqCtx, w, task.session)
 
@@ -314,6 +320,9 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad request - invalid body json payload", http.StatusBadRequest)
 			return
 		}
+
+		c.releaseBuffer(buf)
+		buf = nil
 
 		itx.Client = c
 		c.serveAutocompleteHTTP(w, reqCtx, itx)
