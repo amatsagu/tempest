@@ -278,6 +278,53 @@ func TestLayoutAndContentConstructorsMatchRaw(t *testing.T) {
 			},
 		},
 		{
+			name: "thumbnail with size",
+			got:  builder.ThumbnailWithSize("https://cdn.discordapp.com/thumb.png", "preview", discord.SmallThumbnailSize),
+			want: discord.ThumbnailComponent{
+				Type:        discord.ThumbnailComponentType,
+				Description: "preview",
+				Media:       discord.UnfurledMediaItem{URL: "https://cdn.discordapp.com/thumb.png"},
+				Size:        discord.SmallThumbnailSize,
+			},
+		},
+		{
+			name: "collapsible",
+			got: builder.Collapsible(
+				builder.CollapsibleItem("What's new",
+					builder.TextDisplay("Release notes"),
+					builder.Separator(true),
+				),
+				discord.CollapsibleItem{
+					Label:       "Known issues",
+					Description: "Still working on it",
+					Expanded:    true,
+					Components: []discord.CollapsibleChildComponent{
+						builder.TextDisplay("Pending fix"),
+					},
+				},
+			),
+			want: discord.CollapsibleComponent{
+				Type: discord.CollapsibleComponentType,
+				Items: []discord.CollapsibleItem{
+					{
+						Label: "What's new",
+						Components: []discord.CollapsibleChildComponent{
+							discord.TextDisplayComponent{Type: discord.TextDisplayComponentType, Content: "Release notes"},
+							discord.SeparatorComponent{Type: discord.SeparatorComponentType},
+						},
+					},
+					{
+						Label:       "Known issues",
+						Description: "Still working on it",
+						Expanded:    true,
+						Components: []discord.CollapsibleChildComponent{
+							discord.TextDisplayComponent{Type: discord.TextDisplayComponentType, Content: "Pending fix"},
+						},
+					},
+				},
+			},
+		},
+		{
 			name: "unfurled media item",
 			got:  builder.UnfurledMediaItem("attachment://chart.png"),
 			want: discord.UnfurledMediaItem{URL: "attachment://chart.png"},
@@ -494,6 +541,14 @@ func TestModalComponentConstructorsMatchRaw(t *testing.T) {
 				Type:     discord.CheckboxComponentType,
 				CustomID: "agree_tos",
 				Default:  true,
+			},
+		},
+		{
+			name: "color picker",
+			got:  builder.ColorPicker("accent_color"),
+			want: discord.ColorPickerComponent{
+				Type:     discord.ColorPickerComponentType,
+				CustomID: "accent_color",
 			},
 		},
 		{

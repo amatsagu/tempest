@@ -77,7 +77,7 @@ It was created as a better alternative to [discord-interactions-go](https://gith
       - [x] Channel Select (8)
       - [x] Section (9)
       - [x] Text Display (10)
-      - [x] Thumbnail (11)
+      - [x] Thumbnail (11, with size options)
       - [x] Media Gallery (12)
       - [x] File (13)
       - [x] Separator (14)
@@ -87,8 +87,10 @@ It was created as a better alternative to [discord-interactions-go](https://gith
       - [x] Radio Group (21)
       - [x] Checkbox Group (22)
       - [x] Checkbox (23)
+      - [x] Collapsible (24)
       - [x] Overflow Menu (25)
       - [x] Menu Action Item (26)
+      - [x] Color Picker (28)
 
     </details>
 - [x] Support for Discord monetization models and test entitlements

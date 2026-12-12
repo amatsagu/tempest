@@ -42,8 +42,10 @@ const (
 )
 
 const (
+	CollapsibleComponentType    ComponentType = 24
 	OverflowMenuComponentType   ComponentType = 25
 	MenuActionItemComponentType ComponentType = 26
+	ColorPickerComponentType    ComponentType = 28
 )
 
 // https://docs.discord.com/developers/components/reference#text-input-text-input-styles
@@ -227,9 +229,24 @@ type ThumbnailComponent struct {
 	Description string            `json:"description,omitzero"` // Alt text for the media, max 1024 characters
 	Media       UnfurledMediaItem `json:"media"`
 	ID          uint32            `json:"id,omitzero"`
-	Type        ComponentType     `json:"type"` // Always = [ThumbnailComponentType] (11)
+	Type        ComponentType     `json:"type"`          // Always = [ThumbnailComponentType] (11)
+	Size        ThumbnailSize     `json:"size,omitzero"` // Display size; defaults to [LargeResponsiveThumbnailSize] (0).
 	Spoiler     bool              `json:"spoiler,omitzero"`
 }
+
+// ThumbnailSize controls how large a [ThumbnailComponent] is displayed.
+// Responsive sizes switch to a smaller size when the message has less room to display.
+//
+// https://docs.discord.com/developers/components/reference#thumbnail-thumbnail-sizes
+type ThumbnailSize uint8
+
+const (
+	LargeResponsiveThumbnailSize ThumbnailSize = iota // Large on wide layouts, smaller on narrow ones (default).
+	LargeThumbnailSize
+	MediumResponsiveThumbnailSize
+	MediumThumbnailSize
+	SmallThumbnailSize
+)
 
 // https://docs.discord.com/developers/components/reference#unfurled-media-item-unfurled-media-item-flags
 type UnfurledMediaItemFlags = BitSet
@@ -432,46 +449,83 @@ type CheckboxComponent struct {
 	Value    bool          `json:"value,omitzero"`   // The state of the checkbox (true if checked, false if unchecked). Populated on modal submission.
 }
 
+// A CollapsibleComponent is a top-level layout component that groups components into one or more items.
+// Users can expand or collapse each item independently; this happens client-side and does not send an interaction.
+//
+// They can be used in messages, at the top level or inside a [ContainerComponent], but not inside another Collapsible.
+//
+// https://docs.discord.com/developers/components/reference#collapsible
+type CollapsibleComponent struct {
+	Items []CollapsibleItem `json:"items,omitzero"` // 1 to 10 collapsible items.
+	ID    uint32            `json:"id,omitzero"`
+	Type  ComponentType     `json:"type"` // Always = [CollapsibleComponentType] (24)
+}
+
+// CollapsibleItem is a single expandable section inside a [CollapsibleComponent].
+//
+// https://docs.discord.com/developers/components/reference#collapsible-collapsible-item-structure
+type CollapsibleItem struct {
+	Label       string                      `json:"label"`                // Text displayed for the item; 1-100 characters.
+	Description string                      `json:"description,omitzero"` // Text displayed below the label; 1-100 characters.
+	Components  []CollapsibleChildComponent `json:"components,omitzero"`  // Components shown when expanded; at least 1.
+	Expanded    bool                        `json:"expanded,omitzero"`    // Whether the item is expanded when first displayed; defaults to false.
+}
+
 // OverflowMenuComponent groups Menu Action Items behind a menu control.
 // It can be placed in an Action Row or a Section accessory.
 //
-// Preview API definition: https://github.com/Lulalaby/discord-api-docs/commit/ab177209b753833aea43ce32149be978e9bc7652
+// https://docs.discord.com/developers/components/reference#overflow-menu
 type OverflowMenuComponent struct {
-	Groups []OverflowMenuGroup `json:"groups"` // Up to 8 groups.
+	Groups []OverflowMenuGroup `json:"groups"` // 1 to 8 groups; max 8 menu action items across all groups.
 	ID     uint32              `json:"id,omitzero"`
-	Type   ComponentType       `json:"type"`
+	Type   ComponentType       `json:"type"` // Always = [OverflowMenuComponentType] (25)
 }
 
 // OverflowMenuGroup groups menu actions under an optional label.
 //
-// Preview API definition: https://github.com/Lulalaby/discord-api-docs/commit/ab177209b753833aea43ce32149be978e9bc7652
+// https://docs.discord.com/developers/components/reference#overflow-menu-overflow-menu-group-structure
 type OverflowMenuGroup struct {
-	Label      string                    `json:"label,omitzero"` // Optional group label; max 80 characters.
-	Components []MenuActionItemComponent `json:"components"`     // Up to 8 menu action items.
+	Label      string                    `json:"label,omitzero"` // Optional group header; 1-80 characters.
+	Components []MenuActionItemComponent `json:"components"`     // 1 to 8 menu action items.
 }
 
 // MenuActionItemComponent is an action inside an Overflow Menu.
 //
-// Preview API definition: https://github.com/Lulalaby/discord-api-docs/commit/ab177209b753833aea43ce32149be978e9bc7652
+// https://docs.discord.com/developers/components/reference#menu-action-item-menu-action-item-structure
 type MenuActionItemComponent struct {
-	Emoji       *Emoji              `json:"emoji,omitzero"`       // Partial emoji shown beside the action.
-	CustomID    string              `json:"custom_id,omitzero"`   // Required for DEFAULT and DANGER styles.
-	Label       string              `json:"label"`                // Display label; max 80 characters.
-	Description string              `json:"description,omitzero"` // Optional secondary text; max 100 characters.
-	URL         string              `json:"url,omitzero"`         // Required for LINK style.
+	Emoji       *Emoji              `json:"emoji,omitzero"`       // Partial emoji (name, id and animated only).
+	CustomID    string              `json:"custom_id,omitzero"`   // Required for DEFAULT and DANGER styles; 1-100 characters.
+	Label       string              `json:"label"`                // Display label; 1-80 characters.
+	Description string              `json:"description,omitzero"` // Optional secondary text; 1-100 characters.
+	URL         string              `json:"url,omitzero"`         // Required for LINK style; max 512 characters.
 	ID          uint32              `json:"id,omitzero"`
-	Type        ComponentType       `json:"type"`
-	Style       MenuActionItemStyle `json:"style"`
-	Disabled    bool                `json:"disabled,omitzero"`
+	Type        ComponentType       `json:"type"`              // Always = [MenuActionItemComponentType] (26)
+	Style       MenuActionItemStyle `json:"style,omitzero"`    // Defaults to [DefaultMenuActionItemStyle] (1) when zero.
+	Disabled    bool                `json:"disabled,omitzero"` // Whether the item is disabled; defaults to false.
 }
 
 // MenuActionItemStyle determines whether an item dispatches an interaction or opens a link.
 //
-// Preview API definition: https://github.com/Lulalaby/discord-api-docs/commit/ab177209b753833aea43ce32149be978e9bc7652
+// https://docs.discord.com/developers/components/reference#menu-action-item-menu-action-item-styles
 type MenuActionItemStyle uint8
 
 const (
-	DefaultMenuActionItemStyle MenuActionItemStyle = iota + 1
-	DangerMenuActionItemStyle
-	LinkMenuActionItemStyle
+	DefaultMenuActionItemStyle MenuActionItemStyle = iota + 1 // Standard action; requires custom_id.
+	DangerMenuActionItemStyle                                 // Action with irreversible consequences; requires custom_id.
+	LinkMenuActionItemStyle                                   // Navigates to a URL; requires url.
 )
+
+// A ColorPickerComponent allows users to pick a color inside a modal.
+// It must be placed inside a [LabelComponent].
+//
+// Colors are represented as an RGB integer from 0x000000 (0) to 0xFFFFFF (16777215).
+//
+// https://docs.discord.com/developers/components/reference#color-picker
+type ColorPickerComponent struct {
+	Default  *uint32       `json:"default,omitzero"`   // Pre-selected color; nil omits, new(0) selects black.
+	Required *bool         `json:"required,omitzero"`  // Whether a color is required to submit the modal (defaults to true when nil/omitted).
+	Value    *uint32       `json:"value,omitzero"`     // Selected color on modal submission; nil if none was selected.
+	CustomID string        `json:"custom_id,omitzero"` // Developer-defined identifier; 1-100 characters.
+	ID       uint32        `json:"id,omitzero"`
+	Type     ComponentType `json:"type"` // Always = [ColorPickerComponentType] (28)
+}

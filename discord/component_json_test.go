@@ -431,6 +431,8 @@ func TestUnmarshalComponentErrors(t *testing.T) {
 		{"bad_radio_group", `{"type":21,"required":"bad"}`},
 		{"bad_checkbox_group", `{"type":22,"required":"bad"}`},
 		{"bad_checkbox", `{"type":23,"value":"bad"}`},
+		{"bad_collapsible", `{"type":24,"items":"bad"}`},
+		{"bad_color_picker", `{"type":28,"required":"bad"}`},
 	}
 
 	for _, tc := range invalidPayloads {
@@ -750,13 +752,15 @@ func TestComponentUnionInterfaces(t *testing.T) {
 	radioGroup := RadioGroupComponent{}
 	checkboxGroup := CheckboxGroupComponent{}
 	checkbox := CheckboxComponent{}
+	collapsible := CollapsibleComponent{}
+	colorPicker := ColorPickerComponent{}
 
-	layout := []LayoutComponent{actionRow, section, separator, container, label}
+	layout := []LayoutComponent{actionRow, section, separator, container, label, collapsible}
 	for _, c := range layout {
 		c._lcmp()
 	}
 
-	interactive := []InteractiveComponent{button, stringSelect, textInput, selectComp, fileUpload, radioGroup, checkboxGroup, checkbox}
+	interactive := []InteractiveComponent{button, stringSelect, textInput, selectComp, fileUpload, radioGroup, checkboxGroup, checkbox, colorPicker}
 	for _, c := range interactive {
 		c._icmp()
 	}
@@ -781,14 +785,19 @@ func TestComponentUnionInterfaces(t *testing.T) {
 		c._modalcmp()
 	}
 
-	labelChildren := []LabelChildComponent{stringSelect, textInput, selectComp, fileUpload, radioGroup, checkboxGroup, checkbox}
+	labelChildren := []LabelChildComponent{stringSelect, textInput, selectComp, fileUpload, radioGroup, checkboxGroup, checkbox, colorPicker}
 	for _, c := range labelChildren {
 		c._lblcmp()
 	}
 
-	containerChildren := []ContainerChildComponent{actionRow, section, textDisplay, mediaGallery, fileComp, separator}
+	containerChildren := []ContainerChildComponent{actionRow, section, textDisplay, mediaGallery, fileComp, separator, collapsible}
 	for _, c := range containerChildren {
 		c._containercmp()
+	}
+
+	collapsibleChildren := []CollapsibleChildComponent{actionRow, section, textDisplay, mediaGallery, fileComp, separator}
+	for _, c := range collapsibleChildren {
+		c._collapsiblecmp()
 	}
 
 	actionRowChildren := []ActionRowChildComponent{button, stringSelect, selectComp}
@@ -800,7 +809,7 @@ func TestComponentUnionInterfaces(t *testing.T) {
 		actionRow, button, stringSelect, textInput, selectComp,
 		section, textDisplay, thumbnail, mediaGallery, fileComp,
 		separator, container, label, fileUpload, radioGroup,
-		checkboxGroup, checkbox,
+		checkboxGroup, checkbox, collapsible, colorPicker,
 	}
 
 	for _, c := range all {

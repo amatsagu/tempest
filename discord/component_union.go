@@ -71,7 +71,7 @@ type ContentComponent interface {
 // LabelChildComponent represents components that can be used as the child of a [LabelComponent].
 // Only one child component is allowed per label.
 //
-// Currently valid types: [TextInputComponent], [StringSelectComponent], [SelectComponent] (user/role/mentionable/channel selects), [FileUploadComponent], [RadioGroupComponent], [CheckboxGroupComponent] and [CheckboxComponent].
+// Currently valid types: [TextInputComponent], [StringSelectComponent], [SelectComponent] (user/role/mentionable/channel selects), [FileUploadComponent], [RadioGroupComponent], [CheckboxGroupComponent], [CheckboxComponent] and [ColorPickerComponent].
 //
 // https://docs.discord.com/developers/components/reference#label-label-child-components
 type LabelChildComponent interface {
@@ -81,12 +81,22 @@ type LabelChildComponent interface {
 
 // ContainerChildComponent represents components that can be used as the child of a [ContainerComponent].
 //
-// Currently valid types: [ActionRowComponent], [TextDisplayComponent], [SectionComponent], [MediaGalleryComponent], [SeparatorComponent] and [FileComponent].
+// Currently valid types: [ActionRowComponent], [TextDisplayComponent], [SectionComponent], [MediaGalleryComponent], [SeparatorComponent], [FileComponent] and [CollapsibleComponent].
 //
 // https://docs.discord.com/developers/components/reference#container-container-child-components
 type ContainerChildComponent interface {
 	AnyComponent
 	_containercmp()
+}
+
+// CollapsibleChildComponent represents components that can be used inside a [CollapsibleItem].
+//
+// Currently valid types: [ActionRowComponent], [SectionComponent], [TextDisplayComponent], [MediaGalleryComponent], [FileComponent] and [SeparatorComponent].
+//
+// https://docs.discord.com/developers/components/reference#collapsible-collapsible-item-child-components
+type CollapsibleChildComponent interface {
+	AnyComponent
+	_collapsiblecmp()
 }
 
 // ActionRowChildComponent represents components that can be used inside an [ActionRowComponent].
@@ -114,6 +124,7 @@ func (cmp ActionRowComponent) _kind() ComponentType { return cmp.Type }
 func (cmp ActionRowComponent) _lcmp()               {}
 func (cmp ActionRowComponent) _messagecmp()         {}
 func (cmp ActionRowComponent) _containercmp()       {}
+func (cmp ActionRowComponent) _collapsiblecmp()     {}
 
 func (cmp ButtonComponent) _kind() ComponentType { return cmp.Type }
 func (cmp ButtonComponent) _icmp()               {}
@@ -138,12 +149,14 @@ func (cmp SectionComponent) _kind() ComponentType { return cmp.Type }
 func (cmp SectionComponent) _lcmp()               {}
 func (cmp SectionComponent) _messagecmp()         {}
 func (cmp SectionComponent) _containercmp()       {}
+func (cmp SectionComponent) _collapsiblecmp()     {}
 
 func (cmp TextDisplayComponent) _kind() ComponentType { return cmp.Type }
 func (cmp TextDisplayComponent) _ccmp()               {}
 func (cmp TextDisplayComponent) _messagecmp()         {}
 func (cmp TextDisplayComponent) _modalcmp()           {}
 func (cmp TextDisplayComponent) _containercmp()       {}
+func (cmp TextDisplayComponent) _collapsiblecmp()     {}
 
 func (cmp ThumbnailComponent) _kind() ComponentType { return cmp.Type }
 func (cmp ThumbnailComponent) _ccmp()               {}
@@ -153,20 +166,28 @@ func (cmp MediaGalleryComponent) _kind() ComponentType { return cmp.Type }
 func (cmp MediaGalleryComponent) _ccmp()               {}
 func (cmp MediaGalleryComponent) _messagecmp()         {}
 func (cmp MediaGalleryComponent) _containercmp()       {}
+func (cmp MediaGalleryComponent) _collapsiblecmp()     {}
 
 func (cmp FileComponent) _kind() ComponentType { return cmp.Type }
 func (cmp FileComponent) _ccmp()               {}
 func (cmp FileComponent) _messagecmp()         {}
 func (cmp FileComponent) _containercmp()       {}
+func (cmp FileComponent) _collapsiblecmp()     {}
 
 func (cmp SeparatorComponent) _kind() ComponentType { return cmp.Type }
 func (cmp SeparatorComponent) _lcmp()               {}
 func (cmp SeparatorComponent) _messagecmp()         {}
 func (cmp SeparatorComponent) _containercmp()       {}
+func (cmp SeparatorComponent) _collapsiblecmp()     {}
 
 func (cmp ContainerComponent) _kind() ComponentType { return cmp.Type }
 func (cmp ContainerComponent) _lcmp()               {}
 func (cmp ContainerComponent) _messagecmp()         {}
+
+func (cmp CollapsibleComponent) _kind() ComponentType { return cmp.Type }
+func (cmp CollapsibleComponent) _lcmp()               {}
+func (cmp CollapsibleComponent) _messagecmp()         {}
+func (cmp CollapsibleComponent) _containercmp()       {}
 
 func (cmp LabelComponent) _kind() ComponentType { return cmp.Type }
 func (cmp LabelComponent) _lcmp()               {}
@@ -187,6 +208,10 @@ func (cmp CheckboxGroupComponent) _lblcmp()             {}
 func (cmp CheckboxComponent) _kind() ComponentType { return cmp.Type }
 func (cmp CheckboxComponent) _icmp()               {}
 func (cmp CheckboxComponent) _lblcmp()             {}
+
+func (cmp ColorPickerComponent) _kind() ComponentType { return cmp.Type }
+func (cmp ColorPickerComponent) _icmp()               {}
+func (cmp ColorPickerComponent) _lblcmp()             {}
 
 func (cmp OverflowMenuComponent) _kind() ComponentType { return cmp.Type }
 func (cmp OverflowMenuComponent) _icmp()               {}

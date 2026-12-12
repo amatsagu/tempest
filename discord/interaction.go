@@ -341,6 +341,18 @@ func (itx *ModalInteraction) GetCheckboxValue(customID string) (bool, bool) {
 	return false, false
 }
 
+// Retrieves the selected color of the first [ColorPickerComponent] inside the modal (at any depth) with the given customID.
+// The second return value indicates whether a color was selected.
+func (itx *ModalInteraction) GetColorPickerValue(customID string) (uint32, bool) {
+	if picker, ok := findLabelComponent(itx.Data.Components, customID, func(c ColorPickerComponent) bool {
+		return c.CustomID == customID
+	}); ok && picker.Value != nil {
+		return *picker.Value, true
+	}
+
+	return 0, false
+}
+
 // Retrieves the selected values of the first [StringSelectComponent] inside the modal (at any depth) with the given customID.
 //
 // If no such component exists, nil is returned instead.

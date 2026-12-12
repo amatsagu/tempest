@@ -119,6 +119,18 @@ func UnmarshalComponent(data []byte) (AnyComponent, error) {
 			return nil, err
 		}
 		return cmp, nil
+	case CollapsibleComponentType:
+		var cmp CollapsibleComponent
+		if err := json.Unmarshal(data, &cmp); err != nil {
+			return nil, err
+		}
+		return cmp, nil
+	case ColorPickerComponentType:
+		var cmp ColorPickerComponent
+		if err := json.Unmarshal(data, &cmp); err != nil {
+			return nil, err
+		}
+		return cmp, nil
 	case OverflowMenuComponentType:
 		var cmp OverflowMenuComponent
 		if err := json.Unmarshal(data, &cmp); err != nil {
@@ -318,6 +330,115 @@ func (c *ContainerComponent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			c.Type, err = readJSONComponentType(dec)
 		case "spoiler":
 			c.Spoiler, err = readJSONBool(dec)
+		default:
+			err = dec.SkipValue()
+		}
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err = dec.ReadToken()
+	return err
+}
+
+func (c *CollapsibleComponent) UnmarshalJSON(data []byte) error {
+	return unmarshalWithDecoder(data, c.UnmarshalJSONFrom)
+}
+
+func (c *CollapsibleComponent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	isNull, err := consumeJSONObjectStart(dec)
+	if err != nil || isNull {
+		if isNull {
+			*c = CollapsibleComponent{}
+		}
+		return err
+	}
+
+	*c = CollapsibleComponent{}
+	for dec.PeekKind() != '}' {
+		key, err := readJSONKeyBytes(dec)
+		if err != nil {
+			return err
+		}
+
+		switch string(key) {
+		case "items":
+			if dec.PeekKind() == 'n' {
+				if err := dec.SkipValue(); err != nil {
+					return err
+				}
+				c.Items = nil
+				continue
+			}
+			var arrTok jsontext.Token
+			arrTok, err = dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			if arrTok.Kind() != '[' {
+				return errInvalidJSONArray
+			}
+			for dec.PeekKind() != ']' {
+				if cap(c.Items) == 0 {
+					c.Items = make([]CollapsibleItem, 0, 4)
+				}
+				var item CollapsibleItem
+				if err := item.UnmarshalJSONFrom(dec); err != nil {
+					return err
+				}
+				c.Items = append(c.Items, item)
+			}
+			_, err = dec.ReadToken()
+		case "id":
+			c.ID, err = readJSONUint32(dec)
+		case "type":
+			c.Type, err = readJSONComponentType(dec)
+		default:
+			err = dec.SkipValue()
+		}
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err = dec.ReadToken()
+	return err
+}
+
+func (i *CollapsibleItem) UnmarshalJSON(data []byte) error {
+	return unmarshalWithDecoder(data, i.UnmarshalJSONFrom)
+}
+
+func (i *CollapsibleItem) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	isNull, err := consumeJSONObjectStart(dec)
+	if err != nil || isNull {
+		if isNull {
+			*i = CollapsibleItem{}
+		}
+		return err
+	}
+
+	*i = CollapsibleItem{}
+	for dec.PeekKind() != '}' {
+		key, err := readJSONKeyBytes(dec)
+		if err != nil {
+			return err
+		}
+
+		switch string(key) {
+		case "label":
+			i.Label, err = readJSONString(dec)
+		case "description":
+			i.Description, err = readJSONString(dec)
+		case "expanded":
+			i.Expanded, err = readJSONBool(dec)
+		case "components":
+			var list componentSlice[CollapsibleChildComponent]
+			if err := list.UnmarshalJSONFrom(dec); err != nil {
+				return err
+			}
+			i.Components = []CollapsibleChildComponent(list)
 		default:
 			err = dec.SkipValue()
 		}

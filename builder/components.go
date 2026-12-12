@@ -175,6 +175,29 @@ func Thumbnail(url, description string) discord.ThumbnailComponent {
 	}
 }
 
+// Builds a thumbnail accessory with an explicit display size.
+func ThumbnailWithSize(url, description string, size discord.ThumbnailSize) discord.ThumbnailComponent {
+	thumbnail := Thumbnail(url, description)
+	thumbnail.Size = size
+	return thumbnail
+}
+
+// Builds a Components V2 collapsible layout from its items.
+func Collapsible(items ...discord.CollapsibleItem) discord.CollapsibleComponent {
+	return discord.CollapsibleComponent{
+		Type:  discord.CollapsibleComponentType,
+		Items: items,
+	}
+}
+
+// Builds a single expandable item inside a Collapsible.
+func CollapsibleItem(label string, components ...discord.CollapsibleChildComponent) discord.CollapsibleItem {
+	return discord.CollapsibleItem{
+		Label:      label,
+		Components: components,
+	}
+}
+
 // Builds an unfurled media reference pointing to url or an attachment:// reference.
 func UnfurledMediaItem(url string) discord.UnfurledMediaItem {
 	return discord.UnfurledMediaItem{URL: url}
@@ -319,5 +342,13 @@ func Checkbox(customID string, defaultChecked bool) discord.CheckboxComponent {
 		Type:     discord.CheckboxComponentType,
 		CustomID: customID,
 		Default:  defaultChecked,
+	}
+}
+
+// Builds a modal color picker (required by default on Discord when Required is nil).
+func ColorPicker(customID string) discord.ColorPickerComponent {
+	return discord.ColorPickerComponent{
+		Type:     discord.ColorPickerComponentType,
+		CustomID: customID,
 	}
 }
