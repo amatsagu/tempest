@@ -423,6 +423,19 @@ func readJSONUint64(dec *jsontext.Decoder, maxVal uint64, overflowMsg string) (u
 	return v, nil
 }
 
+func readJSONInt32(dec *jsontext.Decoder) (int32, error) {
+	if dec.PeekKind() == 'n' {
+		return 0, dec.SkipValue()
+	}
+
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return 0, err
+	}
+	v, err := tok.Int()
+	return int32(v), err
+}
+
 func readJSONUint8(dec *jsontext.Decoder) (uint8, error) {
 	v, err := readJSONUint64(dec, uint64(^uint8(0)), "uint8 overflow")
 	return uint8(v), err
@@ -522,6 +535,94 @@ func readJSONTime(dec *jsontext.Decoder, dst *time.Time) error {
 	}
 
 	return json.Unmarshal(raw, dst)
+}
+
+func readJSONTimePtr(dst **time.Time, dec *jsontext.Decoder) error {
+	if dec.PeekKind() == 'n' {
+		*dst = nil
+		return dec.SkipValue()
+	}
+
+	var v time.Time
+	if err := readJSONTime(dec, &v); err != nil {
+		return err
+	}
+	*dst = &v
+	return nil
+}
+
+func readJSONBoolPtr(dst **bool, dec *jsontext.Decoder) error {
+	if dec.PeekKind() == 'n' {
+		*dst = nil
+		return dec.SkipValue()
+	}
+
+	v, err := readJSONBool(dec)
+	if err != nil {
+		return err
+	}
+	*dst = &v
+	return nil
+}
+
+func readJSONFloat64(dec *jsontext.Decoder) (float64, error) {
+	if dec.PeekKind() == 'n' {
+		return 0, dec.SkipValue()
+	}
+
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return 0, err
+	}
+	return tok.Float()
+}
+
+// Decodes a JSON array into dst, delegating each element to decode.
+// A null value clears dst; an empty array produces a non-nil empty slice.
+func readJSONSlice[T any](dst *[]T, dec *jsontext.Decoder, decode func(*T, *jsontext.Decoder) error) error {
+	if dec.PeekKind() == 'n' {
+		*dst = nil
+		return dec.SkipValue()
+	}
+
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	if tok.Kind() != '[' {
+		return errInvalidJSONArray
+	}
+
+	out := (*dst)[:0]
+	for dec.PeekKind() != ']' {
+		if cap(out) == 0 {
+			out = make([]T, 0, 1)
+		}
+		var v T
+		if err := decode(&v, dec); err != nil {
+			return err
+		}
+		out = append(out, v)
+	}
+
+	_, err = dec.ReadToken()
+	*dst = out
+	return err
+}
+
+// Decodes a nullable JSON value into *dst using decode for the non-null case.
+func readJSONPtr[T any](dst **T, dec *jsontext.Decoder, decode func(*T, *jsontext.Decoder) error) error {
+	if dec.PeekKind() == 'n' {
+		*dst = nil
+		return dec.SkipValue()
+	}
+
+	v := new(T)
+	if err := decode(v, dec); err != nil {
+		return err
+	}
+	*dst = v
+	return nil
 }
 
 func readJSONComponentType(dec *jsontext.Decoder) (ComponentType, error) {
