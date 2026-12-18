@@ -650,4 +650,34 @@ func TestConcurrencyBackpressureAndRemainingResponses(t *testing.T) {
 	if btn, ok := FindInteractiveComponent(collapsibleComponents, func(b discord.ButtonComponent) bool { return b.CustomID == "col-btn" }); !ok || btn.CustomID != "col-btn" {
 		t.Fatalf("expected col-btn, got (%+v, %t)", btn, ok)
 	}
+
+	overflowMenu := discord.OverflowMenuComponent{
+		Type: discord.OverflowMenuComponentType,
+		Groups: []discord.OverflowMenuGroup{
+			{
+				Components: []discord.MenuActionItemComponent{
+					{Type: discord.MenuActionItemComponentType, CustomID: "menu-item", Label: "Item"},
+				},
+			},
+		},
+	}
+	overflowInRow := []discord.MessageComponent{
+		discord.ActionRowComponent{
+			Type:       discord.ActionRowComponentType,
+			Components: []discord.ActionRowChildComponent{overflowMenu},
+		},
+	}
+	if item, ok := FindInteractiveComponent(overflowInRow, func(i discord.MenuActionItemComponent) bool { return i.CustomID == "menu-item" }); !ok || item.CustomID != "menu-item" {
+		t.Fatalf("expected menu-item in action row, got (%+v, %t)", item, ok)
+	}
+
+	overflowInSection := []discord.MessageComponent{
+		discord.SectionComponent{
+			Type:      discord.SectionComponentType,
+			Accessory: overflowMenu,
+		},
+	}
+	if item, ok := FindInteractiveComponent(overflowInSection, func(i discord.MenuActionItemComponent) bool { return i.CustomID == "menu-item" }); !ok || item.CustomID != "menu-item" {
+		t.Fatalf("expected menu-item in section accessory, got (%+v, %t)", item, ok)
+	}
 }

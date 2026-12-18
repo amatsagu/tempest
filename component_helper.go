@@ -11,18 +11,16 @@ func FindInteractiveComponent[CC discord.AnyComponent, T discord.InteractiveComp
 				return c, true
 			}
 		case discord.ActionRowComponent:
-			for _, icmp := range c.Components {
-				if casted, ok := icmp.(T); ok && filter(casted) {
-					return casted, true
-				}
+			if found, ok := FindInteractiveComponent(c.Components, filter); ok {
+				return found, true
 			}
 		case discord.SectionComponent:
-			if _, isThumb := c.Accessory.(discord.ThumbnailComponent); isThumb || c.Accessory == nil {
+			if c.Accessory == nil {
 				continue
 			}
 
-			if casted, ok := c.Accessory.(T); ok && filter(casted) {
-				return casted, true
+			if found, ok := FindInteractiveComponent([]discord.AccessoryComponent{c.Accessory}, filter); ok {
+				return found, true
 			}
 		case discord.ContainerComponent:
 			if found, ok := FindInteractiveComponent(c.Components, filter); ok {
@@ -31,6 +29,12 @@ func FindInteractiveComponent[CC discord.AnyComponent, T discord.InteractiveComp
 		case discord.CollapsibleComponent:
 			for _, item := range c.Items {
 				if found, ok := FindInteractiveComponent(item.Components, filter); ok {
+					return found, true
+				}
+			}
+		case discord.OverflowMenuComponent:
+			for _, group := range c.Groups {
+				if found, ok := FindInteractiveComponent(group.Components, filter); ok {
 					return found, true
 				}
 			}
