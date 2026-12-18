@@ -454,7 +454,7 @@ type CheckboxComponent struct {
 //
 // They can be used in messages, at the top level or inside a [ContainerComponent], but not inside another Collapsible.
 //
-// https://docs.discord.com/developers/components/reference#collapsible
+// https://docs.discord.com/developers/components/reference#collapsible-collapsible-structure
 type CollapsibleComponent struct {
 	Items []CollapsibleItem `json:"items,omitzero"` // 1 to 10 collapsible items.
 	ID    uint32            `json:"id,omitzero"`
@@ -474,7 +474,7 @@ type CollapsibleItem struct {
 // OverflowMenuComponent groups Menu Action Items behind a menu control.
 // It can be placed in an Action Row or a Section accessory.
 //
-// https://docs.discord.com/developers/components/reference#overflow-menu
+// https://docs.discord.com/developers/components/reference#overflow-menu-overflow-menu-structure
 type OverflowMenuComponent struct {
 	Groups []OverflowMenuGroup `json:"groups"` // 1 to 8 groups; max 8 menu action items across all groups.
 	ID     uint32              `json:"id,omitzero"`
@@ -520,7 +520,7 @@ const (
 //
 // Colors are represented as an RGB integer from 0x000000 (0) to 0xFFFFFF (16777215).
 //
-// https://docs.discord.com/developers/components/reference#color-picker
+// https://docs.discord.com/developers/components/reference#color-picker-color-picker-structure
 type ColorPickerComponent struct {
 	Default  *uint32       `json:"default,omitzero"`   // Pre-selected color; nil omits, new(0) selects black.
 	Required *bool         `json:"required,omitzero"`  // Whether a color is required to submit the modal (defaults to true when nil/omitted).
