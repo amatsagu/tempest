@@ -98,6 +98,19 @@ func TestJSONUtilHelpersEdgeCases(t *testing.T) {
 			t.Fatal("expected error on empty input")
 		}
 	})
+
+	t.Run("readJSONInt32", func(t *testing.T) {
+		got, err := readJSONInt32(jsontext.NewDecoder(strings.NewReader("-42")))
+		if err != nil || got != -42 {
+			t.Fatalf("got (%d, %v), want (-42, nil)", got, err)
+		}
+
+		for _, in := range []string{"2147483648", "-2147483649"} {
+			if _, err := readJSONInt32(jsontext.NewDecoder(strings.NewReader(in))); err == nil {
+				t.Fatalf("expected overflow error for %s", in)
+			}
+		}
+	})
 }
 
 func TestComponentJSONMalformedStreams(t *testing.T) {

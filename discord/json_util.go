@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"sync"
 	"time"
@@ -433,7 +434,13 @@ func readJSONInt32(dec *jsontext.Decoder) (int32, error) {
 		return 0, err
 	}
 	v, err := tok.Int()
-	return int32(v), err
+	if err != nil {
+		return 0, err
+	}
+	if v < math.MinInt32 || v > math.MaxInt32 {
+		return 0, errors.New("int32 overflow")
+	}
+	return int32(v), nil
 }
 
 func readJSONUint8(dec *jsontext.Decoder) (uint8, error) {
