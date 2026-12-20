@@ -101,7 +101,7 @@ func (c *RestClient) send(ctx context.Context, method, route string, body io.Rea
 		}
 
 		baseDelay := time.Millisecond * time.Duration(250*int64(i+1))
-		jitter := time.Duration(rand.Int64N(int64(100 * time.Millisecond)))
+		jitter := time.Duration(rand.Int64N(int64(100 * time.Millisecond))) // #nosec G404 -- retry jitter, not security-sensitive
 
 		if err := sleepContext(ctx, baseDelay+jitter); err != nil {
 			return err

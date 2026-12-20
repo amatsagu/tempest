@@ -98,7 +98,7 @@ func internJSONBytes(c *stringInternCache, b []byte) string {
 	case len(b) >= 8:
 		lo := binary.LittleEndian.Uint64(b[:8])
 		hi := binary.LittleEndian.Uint64(b[len(b)-8:])
-		h = hashMix32(uint32(lo), uint32(lo>>32)) ^ hashMix32(uint32(hi), uint32(hi>>32))
+		h = hashMix32(uint32(lo), uint32(lo>>32)) ^ hashMix32(uint32(hi), uint32(hi>>32)) // #nosec G115 -- hash fold; collisions only cause cache misses
 	case len(b) >= 4:
 		lo := binary.LittleEndian.Uint32(b[:4])
 		hi := binary.LittleEndian.Uint32(b[len(b)-4:])
@@ -123,7 +123,7 @@ func hashMix32(a, b uint32) uint32 {
 	x := uint64(a)*0x9e3779b1 ^ uint64(b)*0x85ebca77
 	x ^= x >> 33
 	x *= 0xc2b2ae3d27d4eb4f
-	return uint32(x ^ (x >> 32))
+	return uint32(x ^ (x >> 32)) // #nosec G115 -- hash fold; collisions only cause cache misses
 }
 
 func consumeJSONObjectStart(dec *jsontext.Decoder) (bool, error) {
@@ -445,17 +445,17 @@ func readJSONInt32(dec *jsontext.Decoder) (int32, error) {
 
 func readJSONUint8(dec *jsontext.Decoder) (uint8, error) {
 	v, err := readJSONUint64(dec, uint64(^uint8(0)), "uint8 overflow")
-	return uint8(v), err
+	return uint8(v), err // #nosec G115 -- readJSONUint64 caps v at uint8 max
 }
 
 func readJSONUint16(dec *jsontext.Decoder) (uint16, error) {
 	v, err := readJSONUint64(dec, uint64(^uint16(0)), "uint16 overflow")
-	return uint16(v), err
+	return uint16(v), err // #nosec G115 -- readJSONUint64 caps v at uint16 max
 }
 
 func readJSONUint32(dec *jsontext.Decoder) (uint32, error) {
 	v, err := readJSONUint64(dec, uint64(^uint32(0)), "uint32 overflow")
-	return uint32(v), err
+	return uint32(v), err // #nosec G115 -- readJSONUint64 caps v at uint32 max
 }
 
 func readJSONBitSet(dec *jsontext.Decoder) (BitSet, error) {
@@ -634,5 +634,5 @@ func readJSONPtr[T any](dst **T, dec *jsontext.Decoder, decode func(*T, *jsontex
 
 func readJSONComponentType(dec *jsontext.Decoder) (ComponentType, error) {
 	v, err := readJSONUint64(dec, 255, "component type overflow")
-	return ComponentType(v), err
+	return ComponentType(v), err // #nosec G115 -- readJSONUint64 caps v at 255
 }

@@ -89,7 +89,7 @@ func memorySection(m *runtime.MemStats) string {
 		formatBytes(m.TotalAlloc),
 		formatBytes(m.Sys),
 		m.NumGC,
-		time.Duration(m.PauseTotalNs).Round(time.Millisecond),
+		time.Duration(m.PauseTotalNs).Round(time.Millisecond), // #nosec G115 -- GC pause total cannot approach int64 max
 		runtime.GOMAXPROCS(0),
 		runtime.NumGoroutine(),
 	)

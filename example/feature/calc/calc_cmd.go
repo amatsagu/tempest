@@ -55,7 +55,7 @@ func (c *calcCommand) handleKey(ctx context.Context, click *tempest.ComponentInt
 }
 
 func (c *calcCommand) newSession() string {
-	id := strconv.FormatUint(rand.Uint64(), 36)
+	id := strconv.FormatUint(rand.Uint64(), 36) // #nosec G404 -- example session id, not security-sensitive
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

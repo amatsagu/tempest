@@ -199,7 +199,7 @@ func NewRateLimiter(cfg RateLimiterConfig) *RateLimiter {
 		traceLogger:    traceLogger,
 		sweeper:        sweeper,
 		shards:         make([]limiterShard, shards),
-		mask:           uint64(shards - 1),
+		mask:           uint64(shards - 1), // #nosec G115 -- shards is a positive power of two
 		idleTTL:        idleTTL.Nanoseconds(),
 		resetFudgeNano: resetFudge.Nanoseconds(),
 		sweepInterval:  sweepInterval,
@@ -684,7 +684,7 @@ func evictBucketBatchLocked(sh *limiterShard, now, idleNano int64) {
 	}
 
 	sh.bucketEvicts++
-	if sh.bucketEvicts >= uint32(max(sh.maxBuckets*2, initShardMapCap*2)) {
+	if sh.bucketEvicts >= uint32(max(sh.maxBuckets*2, initShardMapCap*2)) { // #nosec G115 -- positive config-bounded values
 		compactShardMapsLocked(sh)
 	}
 }
@@ -720,7 +720,7 @@ func evictRouteBatchLocked(sh *limiterShard, now, idleNano int64) {
 
 	if evicted {
 		sh.routeEvicts++
-		if sh.routeEvicts >= uint32(max(sh.maxRoutes*2, initShardMapCap*2)) {
+		if sh.routeEvicts >= uint32(max(sh.maxRoutes*2, initShardMapCap*2)) { // #nosec G115 -- positive config-bounded values
 			compactRoutesLocked(sh)
 		}
 	}
