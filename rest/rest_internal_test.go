@@ -347,3 +347,41 @@ func TestRateLimiterShardCompaction(t *testing.T) {
 		t.Fatalf("expected 2 live buckets and routes after partial sweep, got buckets=%d routes=%d", len(sh.buckets), len(sh.routes))
 	}
 }
+
+func TestRateLimiterHeaderCountsFitInt32(t *testing.T) {
+	t.Parallel()
+
+	rl := NewRateLimiter(RateLimiterConfig{
+		Shards:        1,
+		MaxBuckets:    8,
+		MaxRoutes:     8,
+		SweepInterval: 1_000_000,
+	})
+
+	hdr := http.Header{}
+	hdr.Set("X-RateLimit-Bucket", "oversized-bucket")
+	// Above math.MaxInt32: these used to wrap when converted to int32.
+	hdr.Set("X-RateLimit-Limit", "2147483648")
+	hdr.Set("X-RateLimit-Remaining", "2147483649")
+
+	done, err := rl.Wait(t.Context(), http.MethodGet, "/channels/1/messages")
+	if err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	done(hdr)
+
+	sh := &rl.shards[0]
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+
+	for _, b := range sh.buckets {
+		if b.ID != "oversized-bucket" {
+			continue
+		}
+		if b.Limit < 0 || b.Remaining < 0 {
+			t.Fatalf("oversized header counts wrapped: Limit=%d Remaining=%d", b.Limit, b.Remaining)
+		}
+		return
+	}
+	t.Fatal("expected a bucket for the oversized-bucket header")
+}
