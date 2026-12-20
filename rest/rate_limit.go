@@ -358,20 +358,17 @@ func (rl *RateLimiter) releaseKey(keyBytes, major []byte, headers http.Header) {
 		return
 	}
 
-	// Parse with an explicit 32-bit size: the values are stored in int32 bucket
-	// fields, and headers are server-controlled, so out-of-range values must be
-	// rejected instead of silently wrapping.
-	limit := int32(0)
+	limit := 0
 	if limitStr := firstHeaderValue(headers, headerLimit); limitStr != "" {
 		if parsed, err := strconv.ParseInt(limitStr, 10, 32); err == nil && parsed > 0 {
-			limit = int32(parsed)
+			limit = int(parsed)
 		}
 	}
 
-	remaining := int32(-1)
+	remaining := -1
 	if remainingStr != "" {
 		if parsed, err := strconv.ParseInt(remainingStr, 10, 32); err == nil && parsed >= 0 {
-			remaining = int32(parsed)
+			remaining = int(parsed)
 		}
 	}
 
@@ -464,13 +461,13 @@ func (rl *RateLimiter) releaseKey(keyBytes, major []byte, headers http.Header) {
 	}
 
 	if limit > 0 {
-		b.Limit = limit
-	} else if remaining >= 0 && remaining > b.Limit {
-		b.Limit = remaining
+		b.Limit = int32(limit)
+	} else if remaining >= 0 && int32(remaining) > b.Limit {
+		b.Limit = int32(remaining)
 	}
 
 	if remaining >= 0 {
-		b.Remaining = remaining
+		b.Remaining = int32(remaining)
 	}
 
 	if hasWindow {
